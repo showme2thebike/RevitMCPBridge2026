@@ -431,6 +431,18 @@ TWO STEPS, MANDATORY: (1) call WITHOUT confirm → you get a PREVIEW (exact shee
                 },
                 new ToolDefinition
                 {
+                    Name = "getReceivedSets",
+                    Description = @"Issued drawing sets OTHER firms shared with this firm (the user is their consultant, contractor or client). Lists each set with the sending firm, project and issues; pass an id for the full sheet index and suggested questions. Read-only, scoped to what the other firm published.",
+                    InputSchema = new { type = "object", properties = new { id = new { type = "integer", description = "A received set id for its sheet index; omit to list all" } } }
+                },
+                new ToolDefinition
+                {
+                    Name = "askReceivedSet",
+                    Description = @"Ask a question about a set another firm shared with this firm. Answered only from their published sheets; when the set does not show something it says so and the sending firm sees the question. Use getReceivedSets first for the id.",
+                    InputSchema = new { type = "object", properties = new { id = new { type = "integer" }, question = new { type = "string" } }, required = new[] { "id", "question" } }
+                },
+                new ToolDefinition
+                {
                     Name = "inviteCollaborator",
                     Description = @"Invite a consultant, contractor or client to a project's issued sets after the fact (publishSet can also invite at publish time). They get an email with a personal link: the published sheets, a vector PDF download, a question box answered from the sheets. CONFIRMATION MANDATORY: call without confirm → preview (name, email, project, what they will receive); show it, wait for the user's yes; call again with confirm=true. Re-inviting the same email keeps their seat and sends a fresh link.",
                     InputSchema = new
