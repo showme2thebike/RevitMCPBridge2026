@@ -32,7 +32,7 @@ namespace RevitMCPBridge2026.Connect
             };
             publish.SetContextualHelp(new ContextualHelp(ContextualHelpType.Url, HelpUrl + "#share"));
             var publishBtn = share.AddItem(publish) as PushButton;
-            SetIcons(publishBtn, icon, "monkey");
+            SetIcons(publishBtn, icon, "publish");
 
             var collabs = new PushButtonData("Collaborators", "Collab-\norators", asm, "RevitMCPBridge2026.Connect.CollaboratorsCommand")
             {
@@ -41,7 +41,7 @@ namespace RevitMCPBridge2026.Connect
             };
             collabs.SetContextualHelp(new ContextualHelp(ContextualHelpType.Url, HelpUrl + "#share"));
             var collabsBtn = share.AddItem(collabs) as PushButton;
-            SetIcons(collabsBtn, icon, "monkey");
+            SetIcons(collabsBtn, icon, "collaborators");
 
             // ── Firm ───────────────────────────────────────────────────────
             var firm = application.CreateRibbonPanel(TabName, "Firm");
@@ -61,7 +61,7 @@ namespace RevitMCPBridge2026.Connect
                 ToolTip = "Open the BIM Monkey web app (library, standards, shared sets, model history)",
             };
             var webAppBtn = firm.AddItem(webApp) as PushButton;
-            SetIcons(webAppBtn, icon, "monkey");
+            SetIcons(webAppBtn, icon, "webapp");
 
             // ── Assistant (read-only MCP server for Claude Desktop and other MCP assistants) ──
             var server = application.CreateRibbonPanel(TabName, "Assistant");
@@ -95,7 +95,7 @@ namespace RevitMCPBridge2026.Connect
                 ToolTip = "What BIM Monkey Connect collects, and the full privacy policy",
             };
             var privacyBtn = help.AddItem(privacy) as PushButton;
-            SetIcons(privacyBtn, icon, "faq");
+            SetIcons(privacyBtn, icon, "privacy");
         }
 
         private static void SetIcons(PushButton btn, Func<string, int, BitmapSource> icon, string name)

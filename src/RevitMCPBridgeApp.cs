@@ -910,6 +910,18 @@ namespace RevitMCPBridge
                         case "standards":
                             DrawStandardsIcon(dc, size);
                             break;
+                        case "publish":
+                            DrawPublishIcon(dc, size);
+                            break;
+                        case "collaborators":
+                            DrawCollaboratorsIcon(dc, size);
+                            break;
+                        case "webapp":
+                            DrawWebAppIcon(dc, size);
+                            break;
+                        case "privacy":
+                            DrawPrivacyIcon(dc, size);
+                            break;
                         case "faq":
                             DrawFaqIcon(dc, size);
                             break;
@@ -987,6 +999,104 @@ namespace RevitMCPBridge
             }
         }
         
+        // ── BIM Monkey Connect ribbon (2026-11-25): same flat white fill + charcoal outline as every other button ──
+        private static Pen IconPen(double s2, double w = 1.5) => new Pen(new SolidColorBrush(Color.FromRgb(75, 75, 75)), Math.Max(1, w * s2)) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+
+        /// <summary>Publish Set: a sheet with an arrow leaving it upward — the set goes out to collaborators.</summary>
+        private void DrawPublishIcon(DrawingContext dc, int size)
+        {
+            double s2 = size / 32.0;
+            var fill = new SolidColorBrush(Colors.White);
+            var pen = IconPen(s2);
+            double dm = 4*s2, dw = 20*s2, dh = 24*s2, fold = 5*s2;
+            var page = new StreamGeometry();
+            using (var ctx = page.Open())
+            {
+                ctx.BeginFigure(new Point(dm, dm), true, true);
+                ctx.LineTo(new Point(dm+dw-fold, dm), true, false);
+                ctx.LineTo(new Point(dm+dw, dm+fold), true, false);
+                ctx.LineTo(new Point(dm+dw, dm+dh), true, false);
+                ctx.LineTo(new Point(dm, dm+dh), true, false);
+            }
+            dc.DrawGeometry(fill, pen, page);
+            var crease = new StreamGeometry();
+            using (var ctx = crease.Open())
+            {
+                ctx.BeginFigure(new Point(dm+dw-fold, dm), false, false);
+                ctx.LineTo(new Point(dm+dw-fold, dm+fold), true, false);
+                ctx.LineTo(new Point(dm+dw, dm+fold), true, false);
+            }
+            dc.DrawGeometry(null, pen, crease);
+            // Arrow: shaft up the middle of the sheet, head at the top
+            double cx = dm + dw/2, top = dm + 9*s2, bottom = dm + dh - 4*s2;
+            var arrowPen = IconPen(s2, 2.2);
+            dc.DrawLine(arrowPen, new Point(cx, bottom), new Point(cx, top));
+            dc.DrawLine(arrowPen, new Point(cx, top), new Point(cx - 4.5*s2, top + 4.5*s2));
+            dc.DrawLine(arrowPen, new Point(cx, top), new Point(cx + 4.5*s2, top + 4.5*s2));
+        }
+
+        /// <summary>Collaborators: two people, one in front of the other.</summary>
+        private void DrawCollaboratorsIcon(DrawingContext dc, int size)
+        {
+            double s2 = size / 32.0;
+            var fill = new SolidColorBrush(Colors.White);
+            var pen = IconPen(s2);
+            void Person(double cx, double headY, double headR, double shoulderW, double baseY)
+            {
+                // shoulders: a dome on a flat base
+                var body = new StreamGeometry();
+                using (var ctx = body.Open())
+                {
+                    ctx.BeginFigure(new Point(cx - shoulderW/2, baseY), true, true);
+                    ctx.ArcTo(new Point(cx + shoulderW/2, baseY), new Size(shoulderW/2, shoulderW/2 * 0.85), 0, false, SweepDirection.Clockwise, true, false);
+                }
+                dc.DrawGeometry(fill, pen, body);
+                dc.DrawEllipse(fill, pen, new Point(cx, headY), headR, headR);
+            }
+            Person(20*s2, 10*s2, 4*s2, 13*s2, 27*s2);   // back person (right)
+            Person(12*s2, 11.5*s2, 4.6*s2, 15*s2, 28*s2); // front person (left), drawn over
+        }
+
+        /// <summary>Web App: a browser window with a title bar.</summary>
+        private void DrawWebAppIcon(DrawingContext dc, int size)
+        {
+            double s2 = size / 32.0;
+            var fill = new SolidColorBrush(Colors.White);
+            var pen = IconPen(s2);
+            var dark = new SolidColorBrush(Color.FromRgb(75, 75, 75));
+            var win = new Rect(3*s2, 5*s2, 26*s2, 22*s2);
+            dc.DrawRoundedRectangle(fill, pen, win, 2.5*s2, 2.5*s2);
+            double barY = 11*s2;
+            dc.DrawLine(pen, new Point(win.Left, barY), new Point(win.Right, barY));
+            for (int i = 0; i < 3; i++) dc.DrawEllipse(dark, null, new Point(win.Left + (4 + i*3.6)*s2, 8*s2), 1.1*s2, 1.1*s2);
+            // a content line and a block, so it reads as a page not an empty frame
+            var thin = IconPen(s2, 1.2);
+            dc.DrawLine(thin, new Point(7*s2, 16*s2), new Point(25*s2, 16*s2));
+            dc.DrawLine(thin, new Point(7*s2, 20*s2), new Point(19*s2, 20*s2));
+        }
+
+        /// <summary>Privacy: a shield with a check mark.</summary>
+        private void DrawPrivacyIcon(DrawingContext dc, int size)
+        {
+            double s2 = size / 32.0;
+            var fill = new SolidColorBrush(Colors.White);
+            var pen = IconPen(s2);
+            var shield = new StreamGeometry();
+            using (var ctx = shield.Open())
+            {
+                ctx.BeginFigure(new Point(16*s2, 3.5*s2), true, true);
+                ctx.LineTo(new Point(27*s2, 7.5*s2), true, false);
+                ctx.LineTo(new Point(27*s2, 15*s2), true, false);
+                ctx.ArcTo(new Point(16*s2, 29*s2), new Size(12*s2, 14*s2), 0, false, SweepDirection.Clockwise, true, false);
+                ctx.ArcTo(new Point(5*s2, 15*s2), new Size(12*s2, 14*s2), 0, false, SweepDirection.Clockwise, true, false);
+                ctx.LineTo(new Point(5*s2, 7.5*s2), true, false);
+            }
+            dc.DrawGeometry(fill, pen, shield);
+            var check = IconPen(s2, 2.4);
+            dc.DrawLine(check, new Point(10.5*s2, 16*s2), new Point(14.5*s2, 20*s2));
+            dc.DrawLine(check, new Point(14.5*s2, 20*s2), new Point(22*s2, 12*s2));
+        }
+
         private void DrawMonkeyIcon(DrawingContext dc, int size)
         {
             // Monkey face: white fill, dark outline — matches bimmonkey-mark.svg
