@@ -7,7 +7,7 @@ using Xunit;
 
 namespace RevitMCPBridge.UpdateTests
 {
-    // BIM Monkey Collaborator (App Store build). Two promises the spec makes (§5b): the Connect build cannot write to the model
+    // BIM Monkey Connect (App Store build). Two promises the spec makes (§5b): the Connect build cannot write to the model
     // through the pipe, and the chat/script/voice code is not in the binary. The first is a rule over method names, tested
     // against every [MCPMethod] in src; the second is the csproj's compile-remove list, tested as text (the built DLL's type
     // list is checked by the build script, which does not run here).

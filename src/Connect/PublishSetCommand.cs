@@ -40,14 +40,14 @@ namespace RevitMCPBridge2026.Connect
             var key = RevitMCPBridge.AgentFramework.SessionTokenManager.ReadBimMonkeyApiKey();
             try
             {
-                if (string.IsNullOrEmpty(key)) { TaskDialog.Show("BIM Monkey Collaborator", "No BIM Monkey API key found. Run the installer again or add it to Documents\\BIM Monkey\\CLAUDE.md."); return Result.Succeeded; }
+                if (string.IsNullOrEmpty(key)) { TaskDialog.Show("BIM Monkey Connect", "No BIM Monkey API key found. Run the installer again or add it to Documents\\BIM Monkey\\CLAUDE.md."); return Result.Succeeded; }
                 var uiApp = commandData.Application;
                 var doc = uiApp.ActiveUIDocument?.Document;
-                if (doc == null) { TaskDialog.Show("BIM Monkey Collaborator", "Open a project first."); return Result.Succeeded; }
+                if (doc == null) { TaskDialog.Show("BIM Monkey Connect", "Open a project first."); return Result.Succeeded; }
 
                 var sheets = new FilteredElementCollector(doc).OfClass(typeof(ViewSheet)).Cast<ViewSheet>()
                     .Where(s => !s.IsPlaceholder).OrderBy(s => s.SheetNumber).ToList();
-                if (sheets.Count == 0) { TaskDialog.Show("BIM Monkey Collaborator", "This project has no sheets to publish."); return Result.Succeeded; }
+                if (sheets.Count == 0) { TaskDialog.Show("BIM Monkey Connect", "This project has no sheets to publish."); return Result.Succeeded; }
 
                 var dlg = new PublishSetDialog(ProjectNameFor(doc), sheets);
                 TelemetryService.Track(key, "publish_set", toolName: "PublishSetButton", metadata: new { stage = "dialog", sheets = sheets.Count, edition = "connect" });
@@ -61,16 +61,16 @@ namespace RevitMCPBridge2026.Connect
                     ["notify"] = dlg.Notify, ["addToLibrary"] = dlg.AddToLibrary,
                 };
                 var req = PublishSet.Parse(input, out var parseError);
-                if (req == null) { TaskDialog.Show("BIM Monkey Collaborator", parseError); return Result.Succeeded; }
+                if (req == null) { TaskDialog.Show("BIM Monkey Connect", parseError); return Result.Succeeded; }
                 var chosen = dlg.SelectedSheets;
-                if (chosen.Count == 0) { TaskDialog.Show("BIM Monkey Collaborator", "Pick at least one sheet."); return Result.Succeeded; }
+                if (chosen.Count == 0) { TaskDialog.Show("BIM Monkey Connect", "Pick at least one sheet."); return Result.Succeeded; }
 
                 // Preview + confirm (the same contract as the chat tool: nothing leaves the machine before a yes)
                 var matched = chosen.Select(s => new SheetMatch { Number = s.SheetNumber, Name = s.Name, Id = s.Id.Value }).ToList();
                 var token = PublishSet.ConfirmToken(req.ProjectName, matched.Select(m => m.Number), req.Collaborators.Select(c => c.Email), req.AddToLibrary);
                 var preview = PublishSet.PreviewText(req, matched, new List<string>(), token);
                 var cut = preview.IndexOf("Show this preview", StringComparison.Ordinal); if (cut > 0) preview = preview.Substring(0, cut).TrimEnd();
-                var confirm = new TaskDialog("BIM Monkey Collaborator — Publish set")
+                var confirm = new TaskDialog("BIM Monkey Connect — Publish set")
                 {
                     MainInstruction = $"Publish {matched.Count} sheet{(matched.Count == 1 ? "" : "s")} of \"{req.ProjectName}\"?",
                     MainContent = preview.Replace("PUBLISH PREVIEW — nothing has been exported or sent yet.\r\n", "").Replace("PUBLISH PREVIEW — nothing has been exported or sent yet.\n", ""),
@@ -93,12 +93,12 @@ namespace RevitMCPBridge2026.Connect
                     if (export["success"]?.ToObject<bool>() != true)
                     {
                         TelemetryService.Track(key, "publish_set", toolName: "PublishSetButton", success: false, durationMs: sw.ElapsedMilliseconds, metadata: new { stage = "failed", at = "export", edition = "connect" });
-                        TaskDialog.Show("BIM Monkey Collaborator", "PDF export failed: " + (export["error"]?.ToString() ?? "unknown") + "\n\nNothing was published.");
+                        TaskDialog.Show("BIM Monkey Connect", "PDF export failed: " + (export["error"]?.ToString() ?? "unknown") + "\n\nNothing was published.");
                         return Result.Succeeded;
                     }
                     var files = PublishSet.OrderExportedFiles((export["exportedFiles"] as JArray)?.OfType<JObject>(), matched)
                         .Select(f => f["fullPath"]?.ToString()).Where(p => !string.IsNullOrEmpty(p) && File.Exists(p)).ToList();
-                    if (files.Count == 0) { TaskDialog.Show("BIM Monkey Collaborator", "Revit exported no PDF files. Nothing was published."); return Result.Succeeded; }
+                    if (files.Count == 0) { TaskDialog.Show("BIM Monkey Connect", "Revit exported no PDF files. Nothing was published."); return Result.Succeeded; }
 
                     using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
                     client.DefaultRequestHeaders.Add("Authorization", $"Bearer {key}");
@@ -123,12 +123,12 @@ namespace RevitMCPBridge2026.Connect
                     if (!resp.IsSuccessStatusCode)
                     {
                         TelemetryService.Track(key, "publish_set", toolName: "PublishSetButton", success: false, durationMs: sw.ElapsedMilliseconds, metadata: new { stage = "failed", at = "upload", status = (int)resp.StatusCode, edition = "connect" });
-                        TaskDialog.Show("BIM Monkey Collaborator", $"BIM Monkey did not accept the set ({(int)resp.StatusCode}): {server?["error"]?.ToString() ?? body}\n\nNothing was published.");
+                        TaskDialog.Show("BIM Monkey Connect", $"BIM Monkey did not accept the set ({(int)resp.StatusCode}): {server?["error"]?.ToString() ?? body}\n\nNothing was published.");
                         return Result.Succeeded;
                     }
                     TelemetryService.Track(key, "publish_set", toolName: "PublishSetButton", success: true, durationMs: sw.ElapsedMilliseconds,
                         metadata: new { stage = "uploaded", sheets = matched.Count, files = files.Count, collaborators = req.Collaborators.Count, notify = req.Notify, add_to_library = req.AddToLibrary, job_id = server?["jobId"]?.ToString(), planned_issue = server?["plannedIssueNumber"]?.ToString(), edition = "connect" });
-                    TaskDialog.Show("BIM Monkey Collaborator", PublishSet.ResultText(server, files.Count, new List<string>()));
+                    TaskDialog.Show("BIM Monkey Connect", PublishSet.ResultText(server, files.Count, new List<string>()));
                     return Result.Succeeded;
                 }
                 finally { try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { } }
@@ -180,7 +180,7 @@ namespace RevitMCPBridge2026.Connect
         public PublishSetDialog(string projectName, List<ViewSheet> sheets)
         {
             _sheets = sheets;
-            Title = "BIM Monkey Collaborator — Publish set";
+            Title = "BIM Monkey Connect — Publish set";
             Width = 560; Height = 640; WindowStartupLocation = WindowStartupLocation.CenterScreen; ResizeMode = ResizeMode.CanResize;
             FontFamily = new System.Windows.Media.FontFamily("Segoe UI"); FontSize = 12;
             _project.Text = projectName ?? "";
@@ -223,8 +223,8 @@ namespace RevitMCPBridge2026.Connect
             var ok = new Button { Content = "Preview…", Width = 110, IsDefault = true };
             ok.Click += (s, e) =>
             {
-                if (ProjectName.Length == 0) { MessageBox.Show(this, "Project name is required.", "BIM Monkey Collaborator"); return; }
-                if (SelectedSheets.Count == 0) { MessageBox.Show(this, "Pick at least one sheet.", "BIM Monkey Collaborator"); return; }
+                if (ProjectName.Length == 0) { MessageBox.Show(this, "Project name is required.", "BIM Monkey Connect"); return; }
+                if (SelectedSheets.Count == 0) { MessageBox.Show(this, "Pick at least one sheet.", "BIM Monkey Connect"); return; }
                 DialogResult = true;
             };
             buttons.Children.Add(cancel); buttons.Children.Add(ok);

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace RevitMCPBridge2026.Connect
 {
     /// <summary>
-    /// BIM Monkey Collaborator (the App Store build, 2026-11-25; spec: bimmonkey-ai-git/docs/research/bimmonkey-connect-spec-2026-11-25.md).
+    /// BIM Monkey Connect (the App Store build, 2026-11-25; spec: bimmonkey-ai-git/docs/research/bimmonkey-connect-spec-2026-11-25.md).
     /// Connect ships the read side of the bridge only. This is the rule that decides, for every method name that reaches the pipe
     /// or the registry, whether the Connect build will run it. It is a compiled constant: a rule over the name, not a list that
     /// can be edited, plus a short explicit deny list for read-looking names that write. The server enforces the same boundary
@@ -45,7 +45,7 @@ namespace RevitMCPBridge2026.Connect
         };
 
         public const string RefusalMessage =
-            "Not available in BIM Monkey Collaborator. Collaborator reads your model and publishes sets; Banana Chat (bimmonkey.ai) does this.";
+            "Not available in BIM Monkey Connect. Connect reads your model and publishes sets; Banana Chat (bimmonkey.ai) does this.";
 
         public static bool IsAllowed(string methodName)
         {

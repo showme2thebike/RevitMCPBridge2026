@@ -6,14 +6,14 @@ using Autodesk.Revit.UI;
 namespace RevitMCPBridge2026.Connect
 {
     /// <summary>
-    /// The BIM Monkey Collaborator ribbon: the subset of the full plugin's buttons that read the model, publish sets and connect
+    /// The BIM Monkey Connect ribbon: the subset of the full plugin's buttons that read the model, publish sets and connect
     /// an assistant. Everything that writes to the model under AI control is not in this build (see ConnectAllowlist and the
     /// BM_CONNECT compile removes in the csproj). Autodesk's guidelines: a panel on a dedicated tab, large buttons for the
     /// frequent commands, contextual help on the ribbon.
     /// </summary>
     public static class ConnectRibbon
     {
-        public const string TabName = "BIM Monkey Collaborator";
+        public const string TabName = "BIM Monkey Connect";
         public const string HelpUrl = "https://bimmonkey.ai/getting-started";
 
         public static void Create(UIControlledApplication application, Func<string, int, BitmapSource> icon)
@@ -70,7 +70,7 @@ namespace RevitMCPBridge2026.Connect
             {
                 ToolTip = "Let Claude Desktop (or any MCP assistant) read the open model",
                 LongDescription = "Starts the read-only connection. Assistants can query sheets, rooms, levels, doors, windows and the model's history; " +
-                                  "they cannot change the model from BIM Monkey Collaborator. Stop the BIM Monkey (full plugin) server first if it is running.",
+                                  "they cannot change the model from BIM Monkey Connect. Stop the BIM Monkey (full plugin) server first if it is running.",
             };
             start.SetContextualHelp(new ContextualHelp(ContextualHelpType.Url, "https://bimmonkey.ai/agents"));
             var startBtn = server.AddItem(start) as PushButton;
@@ -92,7 +92,7 @@ namespace RevitMCPBridge2026.Connect
 
             var privacy = new PushButtonData("Privacy", "Privacy", asm, "RevitMCPBridge2026.Connect.PrivacyCommand")
             {
-                ToolTip = "What BIM Monkey Collaborator collects, and the full privacy policy",
+                ToolTip = "What BIM Monkey Connect collects, and the full privacy policy",
             };
             var privacyBtn = help.AddItem(privacy) as PushButton;
             SetIcons(privacyBtn, icon, "faq");
