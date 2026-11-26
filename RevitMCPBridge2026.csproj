@@ -17,7 +17,7 @@
     <DefineConstants Condition="'$(RevitYear)' == '2026'">$(DefineConstants);REVIT2026</DefineConstants>
     <DefineConstants Condition="'$(RevitYear)' == '2027'">$(DefineConstants);REVIT2027</DefineConstants>
     <DefineConstants Condition="'$(BetaBuild)' == 'true'">$(DefineConstants);BETA</DefineConstants>
-    <!-- BIM Monkey Connect (App Store build, 2026-11-25): -p:Connect=true. Same source, three capabilities compiled OUT
+    <!-- BIM Monkey Collaborator (App Store build, 2026-11-25): -p:Connect=true. Same source, three capabilities compiled OUT
          (chat, scripts, voice) and every write method refused (src/Connect/ConnectAllowlist.cs). Own assembly name so it
          installs side by side with the full plugin for testing. Spec: bimmonkey-ai-git/docs/research/bimmonkey-connect-spec-2026-11-25.md -->
     <DefineConstants Condition="'$(Connect)' == 'true'">$(DefineConstants);BM_CONNECT</DefineConstants>

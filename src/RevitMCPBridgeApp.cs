@@ -297,7 +297,7 @@ namespace RevitMCPBridge
                     if (bimTab != null)
                     {
 #if BM_CONNECT
-                        bimTab.KeyTip = "BC";   // Alt → BC → BIM Monkey Connect (BM stays with the full plugin)
+                        bimTab.KeyTip = "BC";   // Alt → BC → BIM Monkey Collaborator (BM stays with the full plugin)
 #else
                         bimTab.KeyTip = "BM";   // Alt → BM → activates BIM Monkey tab
 #endif

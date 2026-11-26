@@ -17,7 +17,7 @@ namespace RevitMCPBridge2026.Connect
         public const string PolicyUrl = "https://bimmonkey.ai/privacy.html";
 
         public const string Summary =
-            "BIM Monkey Connect collects, for your firm's account only:\n\n" +
+            "BIM Monkey Collaborator collects, for your firm's account only:\n\n" +
             "• A model snapshot when a project opens: project information, sheet numbers and names, levels, rooms, doors and windows " +
             "(names, types, sizes, marks). No geometry, no files, no drawings are sent by the snapshot.\n" +
             "• The sheets you choose to publish, as PDF, when you press Publish set. Collaborators you name receive an email with a personal link.\n" +
@@ -33,9 +33,9 @@ namespace RevitMCPBridge2026.Connect
             RibbonTelemetry.Click("Privacy");
             try
             {
-                var dlg = new TaskDialog("BIM Monkey Connect — Privacy")
+                var dlg = new TaskDialog("BIM Monkey Collaborator — Privacy")
                 {
-                    MainInstruction = "What BIM Monkey Connect collects",
+                    MainInstruction = "What BIM Monkey Collaborator collects",
                     MainContent = Summary,
                     CommonButtons = TaskDialogCommonButtons.Close,
                 };

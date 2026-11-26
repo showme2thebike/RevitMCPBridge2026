@@ -25,17 +25,17 @@ namespace RevitMCPBridge2026.Connect
             try
             {
                 var key = RevitMCPBridge.AgentFramework.SessionTokenManager.ReadBimMonkeyApiKey();
-                if (string.IsNullOrEmpty(key)) { TaskDialog.Show("BIM Monkey Connect", "No BIM Monkey API key found. Run the installer again or add it to Documents\\BIM Monkey\\CLAUDE.md."); return Result.Succeeded; }
+                if (string.IsNullOrEmpty(key)) { TaskDialog.Show("BIM Monkey Collaborator", "No BIM Monkey API key found. Run the installer again or add it to Documents\\BIM Monkey\\CLAUDE.md."); return Result.Succeeded; }
                 var doc = commandData.Application.ActiveUIDocument?.Document;
                 var project = PublishSetCommand.ProjectNameFor(doc);
-                if (string.IsNullOrEmpty(project)) { TaskDialog.Show("BIM Monkey Connect", "Open a project first."); return Result.Succeeded; }
+                if (string.IsNullOrEmpty(project)) { TaskDialog.Show("BIM Monkey Collaborator", "Open a project first."); return Result.Succeeded; }
 
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
                 client.DefaultRequestHeaders.Add("Authorization", $"Bearer {key}");
                 RevitMCPBridge.AgentFramework.PluginIdentity.Stamp(client.DefaultRequestHeaders);
                 var resp = RevitMCPBridge.AgentFramework.ApiRetry.GetAsync(client, Base + "?project=" + Uri.EscapeDataString(project)).GetAwaiter().GetResult();
                 var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                if (!resp.IsSuccessStatusCode) { TaskDialog.Show("BIM Monkey Connect", $"Could not read collaborators ({(int)resp.StatusCode})."); return Result.Succeeded; }
+                if (!resp.IsSuccessStatusCode) { TaskDialog.Show("BIM Monkey Collaborator", $"Could not read collaborators ({(int)resp.StatusCode})."); return Result.Succeeded; }
                 var parsed = JObject.Parse(body);
                 var active = ((parsed["collaborators"] as JArray) ?? new JArray()).OfType<JObject>()
                     .Where(c => c["revoked_at"] == null || c["revoked_at"].Type == JTokenType.Null).ToList();
@@ -44,11 +44,11 @@ namespace RevitMCPBridge2026.Connect
 
                 if (active.Count == 0)
                 {
-                    TaskDialog.Show("BIM Monkey Connect", $"No one holds a link to \"{project}\" yet.\n\nPublish a set and name collaborators to send links. {seatText}");
+                    TaskDialog.Show("BIM Monkey Collaborator", $"No one holds a link to \"{project}\" yet.\n\nPublish a set and name collaborators to send links. {seatText}");
                     return Result.Succeeded;
                 }
 
-                var dlg = new TaskDialog("BIM Monkey Connect — Collaborators")
+                var dlg = new TaskDialog("BIM Monkey Collaborator — Collaborators")
                 {
                     MainInstruction = $"Links to \"{project}\" ({seatText})",
                     MainContent = "Choose a person to revoke their link. The issued sets and the other links stay.",
@@ -68,14 +68,14 @@ namespace RevitMCPBridge2026.Connect
                 if (pick < 0 || pick >= shown.Count) return Result.Succeeded;
                 var chosen = shown[pick];
 
-                var confirm = TaskDialog.Show("BIM Monkey Connect", $"Revoke {chosen["name"]}'s link to \"{project}\"?\n\nThey lose access immediately. This cannot be undone, but you can invite them again.",
+                var confirm = TaskDialog.Show("BIM Monkey Collaborator", $"Revoke {chosen["name"]}'s link to \"{project}\"?\n\nThey lose access immediately. This cannot be undone, but you can invite them again.",
                     TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No, TaskDialogResult.No);
                 if (confirm != TaskDialogResult.Yes) return Result.Succeeded;
 
                 var del = client.DeleteAsync(Base + "/" + chosen["id"]).GetAwaiter().GetResult();
                 TelemetryService.Track(key, "revoke_collaborator", toolName: "CollaboratorsButton", success: del.IsSuccessStatusCode,
                     metadata: new { stage = del.IsSuccessStatusCode ? "revoked" : "failed", edition = "connect" });
-                TaskDialog.Show("BIM Monkey Connect", del.IsSuccessStatusCode
+                TaskDialog.Show("BIM Monkey Collaborator", del.IsSuccessStatusCode
                     ? $"{chosen["name"]} no longer has access to \"{project}\"."
                     : $"Revoke failed ({(int)del.StatusCode}). Try again from the web app.");
                 return Result.Succeeded;
