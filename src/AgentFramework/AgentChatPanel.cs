@@ -846,6 +846,15 @@ namespace RevitMCPBridge2026.AgentFramework
             _briefNextBtn.Click += (s2, e2) => LoadBriefPart(_briefIndex + 1);
             DockPanel.SetDock(_briefNextBtn, Dock.Right);
             briefRow.Children.Add(_briefNextBtn);
+            _briefReworkBtn = new Button
+            {
+                Content = "Rework part…", ToolTip = "Say what this part is missing and have it rewritten. The other parts stay as they are.",
+                Padding = new Thickness(10, 2, 10, 2), FontSize = 12, Margin = new Thickness(8, 0, 0, 0),
+                Visibility = Visibility.Collapsed, Cursor = System.Windows.Input.Cursors.Hand,
+            };
+            _briefReworkBtn.Click += async (s2, e2) => await ReworkBriefPartAsync();
+            DockPanel.SetDock(_briefReworkBtn, Dock.Right);
+            briefRow.Children.Add(_briefReworkBtn);
             _briefLabel = new TextBlock
             {
                 Foreground = ChatTheme.SuccessText, FontSize = 12,
@@ -1251,7 +1260,11 @@ namespace RevitMCPBridge2026.AgentFramework
         private double _briefCostAtPartStart;         // session $ when the current part was sent
         private readonly List<double> _briefPartCosts = new List<double>();
         private int _usageIn, _usageOut, _usageCacheRead, _usageCacheWrite;   // latest cumulative usage from OnUsage
-        private Border _briefBanner; private TextBlock _briefLabel; private Button _briefNextBtn, _briefStopBtn;
+        private Border _briefBanner; private TextBlock _briefLabel; private Button _briefNextBtn, _briefStopBtn, _briefReworkBtn;
+        // Rework one part (2026-12-02): what the wand read, so a rework can go back to it, and which parts were already built.
+        private string _briefSourcePath, _briefProjectName;
+        private readonly HashSet<int> _briefBuilt = new HashSet<int>();   // 0-based indexes of parts that finished a run
+        private bool _briefReworking;
 
         private double CurrentSessionCost()
         {
@@ -1276,6 +1289,65 @@ namespace RevitMCPBridge2026.AgentFramework
             }
         }
 
+        /// <summary>Put the architect's document on a brief request: text inline, a PDF or image as base64.</summary>
+        private static void AddBriefDocument(JObject payload, string documentPath)
+        {
+            var ext = System.IO.Path.GetExtension(documentPath).ToLowerInvariant();
+            if (IsTextExtension(ext))
+            {
+                payload["mediaType"] = "text/plain";
+                payload["text"] = System.IO.File.ReadAllText(documentPath);
+            }
+            else
+            {
+                payload["mediaType"] = ext == ".pdf" ? "application/pdf" : ImageMediaType(ext);
+                payload["data"] = Convert.ToBase64String(System.IO.File.ReadAllBytes(documentPath));
+            }
+        }
+
+        /// <summary>
+        /// Start a brief job (the POST returns at once) and poll until it is done. A 30K-token brief takes longer
+        /// than the HTTP proxy allows, which is what produced "server returned 502". Returns the finished job;
+        /// throws with the server's message on any failure.
+        /// </summary>
+        private async Task<JObject> RunBriefJobAsync(string url, JObject payload, string progressLabel)
+        {
+            using (var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(2) })
+            {
+                client.DefaultRequestHeaders.Add("Authorization", $"Bearer {_bimMonkeyApiKey}");
+                var content = new System.Net.Http.StringContent(payload.ToString(Newtonsoft.Json.Formatting.None), System.Text.Encoding.UTF8, "application/json");
+                var resp = await client.PostAsync(url, content);
+                var body = await resp.Content.ReadAsStringAsync();
+                JObject started = null;
+                try { started = JObject.Parse(body); } catch { }
+                if (!resp.IsSuccessStatusCode || started?["success"]?.Value<bool>() != true)
+                    throw new Exception(started?["error"]?.ToString() ?? $"server returned {(int)resp.StatusCode}");
+                var jobId = started["jobId"]?.ToString();
+                if (string.IsNullOrEmpty(jobId)) throw new Exception("server did not return a job id");
+
+                var started_at = DateTime.UtcNow;
+                var deadline = started_at.AddMinutes(25);
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5));
+                    var el = DateTime.UtcNow - started_at;
+                    UpdateProgress($"{progressLabel} {(int)el.TotalMinutes}:{el.Seconds:00}");
+                    System.Net.Http.HttpResponseMessage pr;
+                    try { pr = await client.GetAsync(BriefGenerateUrl.Replace("/generate", "/jobs/") + jobId); }
+                    catch (Exception) { if (DateTime.UtcNow > deadline) throw; continue; }   // transient network blip: keep polling
+                    var pb = await pr.Content.ReadAsStringAsync();
+                    JObject pj = null;
+                    try { pj = JObject.Parse(pb); } catch { }
+                    var status = pj?["status"]?.ToString();
+                    if (status == "done") return pj;
+                    if (status == "error") throw new Exception(pj?["error"]?.ToString() ?? "brief generation failed");
+                    if (!pr.IsSuccessStatusCode && (int)pr.StatusCode != 502 && (int)pr.StatusCode != 504)
+                        throw new Exception(pj?["error"]?.ToString() ?? $"server returned {(int)pr.StatusCode}");
+                    if (DateTime.UtcNow > deadline) throw new Exception("timed out after 25 minutes; the brief may still finish on the server — try again with a smaller document");
+                }
+            }
+        }
+
         /// <summary>Magic Wand entry point: send the document to the server, save the parts, load Part 1.</summary>
         public async Task StartMagicWandAsync(string documentPath, string projectName, string projectDir)
         {
@@ -1291,54 +1363,9 @@ namespace RevitMCPBridge2026.AgentFramework
                     ["fileName"]    = fileName,
                     ["projectName"] = projectName ?? "",
                 };
-                if (IsTextExtension(ext))
-                {
-                    payload["mediaType"] = "text/plain";
-                    payload["text"] = System.IO.File.ReadAllText(documentPath);
-                }
-                else
-                {
-                    payload["mediaType"] = ext == ".pdf" ? "application/pdf" : ImageMediaType(ext);
-                    payload["data"] = Convert.ToBase64String(System.IO.File.ReadAllBytes(documentPath));
-                }
+                AddBriefDocument(payload, documentPath);
 
-                // Start the job (returns at once), then poll until it is done. A 30K-token brief
-                // takes longer than the HTTP proxy allows, which is what produced "server returned 502".
-                JObject json;
-                using (var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(2) })
-                {
-                    client.DefaultRequestHeaders.Add("Authorization", $"Bearer {_bimMonkeyApiKey}");
-                    var content = new System.Net.Http.StringContent(payload.ToString(Newtonsoft.Json.Formatting.None), System.Text.Encoding.UTF8, "application/json");
-                    var resp = await client.PostAsync(BriefGenerateUrl, content);
-                    var body = await resp.Content.ReadAsStringAsync();
-                    JObject started = null;
-                    try { started = JObject.Parse(body); } catch { }
-                    if (!resp.IsSuccessStatusCode || started?["success"]?.Value<bool>() != true)
-                        throw new Exception(started?["error"]?.ToString() ?? $"server returned {(int)resp.StatusCode}");
-                    var jobId = started["jobId"]?.ToString();
-                    if (string.IsNullOrEmpty(jobId)) throw new Exception("server did not return a job id");
-
-                    var started_at = DateTime.UtcNow;
-                    var deadline = started_at.AddMinutes(25);
-                    while (true)
-                    {
-                        await Task.Delay(TimeSpan.FromSeconds(5));
-                        var el = DateTime.UtcNow - started_at;
-                        UpdateProgress($"Writing build brief… {(int)el.TotalMinutes}:{el.Seconds:00}");
-                        System.Net.Http.HttpResponseMessage pr;
-                        try { pr = await client.GetAsync(BriefGenerateUrl.Replace("/generate", "/jobs/") + jobId); }
-                        catch (Exception) { if (DateTime.UtcNow > deadline) throw; continue; }   // transient network blip: keep polling
-                        var pb = await pr.Content.ReadAsStringAsync();
-                        JObject pj = null;
-                        try { pj = JObject.Parse(pb); } catch { }
-                        var status = pj?["status"]?.ToString();
-                        if (status == "done") { json = pj; break; }
-                        if (status == "error") throw new Exception(pj?["error"]?.ToString() ?? "brief generation failed");
-                        if (!pr.IsSuccessStatusCode && (int)pr.StatusCode != 502 && (int)pr.StatusCode != 504)
-                            throw new Exception(pj?["error"]?.ToString() ?? $"server returned {(int)pr.StatusCode}");
-                        if (DateTime.UtcNow > deadline) throw new Exception("timed out after 25 minutes; the brief may still finish on the server — try again with a smaller document");
-                    }
-                }
+                var json = await RunBriefJobAsync(BriefGenerateUrl, payload, "Writing build brief…");
 
                 var dir = System.IO.Path.Combine(
                     !string.IsNullOrEmpty(projectDir) ? projectDir
@@ -1377,6 +1404,9 @@ namespace RevitMCPBridge2026.AgentFramework
 
                 _briefParts = parts;
                 _briefPartCosts.Clear();
+                _briefBuilt.Clear();
+                _briefSourcePath = documentPath;
+                _briefProjectName = projectName ?? "";
                 _briefIndex = -1;
                 var usage = json["usage"];
                 TelemetryService.Track(_bimMonkeyApiKey, "brief_generated", metadata: new
@@ -1387,7 +1417,7 @@ namespace RevitMCPBridge2026.AgentFramework
                 });
 
                 var list = string.Join("\n", parts.Select(p => $"{p.Index:00}. {p.Title}"));
-                AddAssistantMessage($"Brief written: **{parts.Count} parts**, saved to `{dir}`.\n\n{list}\n\nPart 1 is attached below. Read it over, then press Send to build it. I will offer the next part when this one finishes.");
+                AddAssistantMessage($"Brief written: **{parts.Count} parts**, saved to `{dir}`.\n\n{list}\n\nPart 1 is attached below. Read it over, then press Send to build it. I will offer the next part when this one finishes. If a part is missing something, click **Rework part…** above the message box and say what; only that part is rewritten.");
                 LoadBriefPart(0);
             }
             catch (Exception ex)
@@ -1448,12 +1478,26 @@ namespace RevitMCPBridge2026.AgentFramework
             var part = _briefParts[i];
             _briefIndex = i;
             _briefPartRunning = false;
+            // The file in the Briefs folder is the part: an edit made there by hand (or in another tool) is what gets built.
+            try
+            {
+                if (!string.IsNullOrEmpty(part.Path) && System.IO.File.Exists(part.Path))
+                {
+                    var onDisk = System.IO.File.ReadAllText(part.Path);
+                    if (!string.IsNullOrWhiteSpace(onDisk)) part.Markdown = onDisk.Length > 400000 ? onDisk.Substring(0, 400000) : onDisk;
+                }
+            }
+            catch { /* unreadable file: keep the copy in memory */ }
             _pendingAttachments.RemoveAll(a => a.TextData != null && a.Label != null && a.Label.StartsWith("Brief "));
             AddAttachment(new AttachedImage { TextData = part.Markdown, MediaType = "text/plain", Base64Data = "", Label = $"Brief {part.Index}/{part.Total}: {part.FileName}" });
             if (_inputTextBox != null)
-                _inputTextBox.Text = $"Build Part {part.Index} of {part.Total} from the attached brief ({part.Title}). " +
-                                     "Report the type mapping and any VERIFY assumptions first, then build, then summarize what you placed and what is left open.";
+                _inputTextBox.Text = _briefBuilt.Contains(i)
+                    ? $"Part {part.Index} of {part.Total} of the attached brief ({part.Title}) was reworked after you built it. " +
+                      "Compare it with what is in the model, build what is new or changed, and leave alone what is already placed correctly. Then summarize what you added, what you changed and what is left open."
+                    : $"Build Part {part.Index} of {part.Total} from the attached brief ({part.Title}). " +
+                      "Report the type mapping and any VERIFY assumptions first, then build, then summarize what you placed and what is left open.";
             _briefNextBtn.Visibility = Visibility.Collapsed;
+            if (_briefReworkBtn != null) _briefReworkBtn.Visibility = Visibility.Visible;
             UpdateBriefBanner($"Brief: Part {part.Index} of {part.Total} loaded · {part.Title}");
             TelemetryService.Track(_bimMonkeyApiKey, "brief_part_loaded", metadata: new { index = part.Index, total = part.Total });
         }
@@ -1466,6 +1510,7 @@ namespace RevitMCPBridge2026.AgentFramework
             _briefCostAtPartStart = CurrentSessionCost();
             var part = _briefParts[_briefIndex];
             UpdateBriefBanner($"Brief: building Part {part.Index} of {part.Total} · {part.Title}");
+            if (_briefReworkBtn != null) _briefReworkBtn.Visibility = Visibility.Collapsed;   // not while the part is building
         }
 
         /// <summary>Called from OnComplete: close out the part, show cost so far and the estimate for the rest.</summary>
@@ -1482,11 +1527,164 @@ namespace RevitMCPBridge2026.AgentFramework
             string est = remaining > 0 ? $" · about ${avg * remaining:F2} more for the remaining {remaining}" : " · done";
             UpdateBriefBanner($"Brief: Part {part.Index} of {part.Total} finished · ${partCost:F2} this part, ${spent:F2} so far{est}");
             _briefNextBtn.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _briefBuilt.Add(_briefIndex);
+            if (_briefReworkBtn != null) _briefReworkBtn.Visibility = Visibility.Visible;
             TelemetryService.Track(_bimMonkeyApiKey, "brief_part_completed", metadata: new { index = part.Index, total = part.Total, cost_usd = Math.Round(partCost, 4), spent_usd = Math.Round(spent, 4) });
             if (remaining > 0)
-                AddAssistantMessage($"Part {part.Index} of {part.Total} finished (${partCost:F2}). Check the model, then click **Next part →** above the message box to load Part {part.Index + 1}.");
+                AddAssistantMessage($"Part {part.Index} of {part.Total} finished (${partCost:F2}). Check the model, then click **Next part →** above the message box to load Part {part.Index + 1}. If this part left something out, click **Rework part…** and say what.");
             else
-                AddAssistantMessage($"All {part.Total} parts finished. Total for the brief: ${spent:F2}.");
+                AddAssistantMessage($"All {part.Total} parts finished. Total for the brief: ${spent:F2}. If this last part left something out, click **Rework part…** and say what.");
+        }
+
+        /// <summary>
+        /// Rework the loaded part: ask what it is missing, have the server rewrite that one part (the others are sent
+        /// as context and never change), overwrite its file, and load it again. Barrett 2026-12-02: without this the
+        /// only way to fix a thin chapter was to write the chapters by hand outside the wand.
+        /// </summary>
+        private async Task ReworkBriefPartAsync()
+        {
+            if (_briefParts == null || _briefIndex < 0 || _briefIndex >= _briefParts.Count || _briefPartRunning || _briefReworking) return;
+            int i = _briefIndex;
+            var part = _briefParts[i];
+            bool built = _briefBuilt.Contains(i);
+            var note = AskBriefReworkNote(part, built);
+            if (string.IsNullOrWhiteSpace(note)) return;
+
+            _briefReworking = true;
+            _briefReworkBtn.Visibility = Visibility.Collapsed;
+            _briefNextBtn.Visibility = Visibility.Collapsed;
+            AddAssistantMessage($"Magic Wand: reworking **Part {part.Index} of {part.Total}** ({part.Title}). This takes a minute or two; the other parts are not changed.");
+            SetProcessing(true);
+            UpdateProgress($"Reworking Part {part.Index}…");
+            try
+            {
+                // Send the parts as they are on disk, so hand edits to any of them are what the rewrite reads.
+                var partsJson = new JArray();
+                foreach (var p in _briefParts)
+                {
+                    var md = p.Markdown;
+                    try { if (!string.IsNullOrEmpty(p.Path) && System.IO.File.Exists(p.Path)) { var d = System.IO.File.ReadAllText(p.Path); if (!string.IsNullOrWhiteSpace(d)) md = d; } } catch { }
+                    partsJson.Add(new JObject { ["title"] = p.Title, ["fileName"] = p.FileName, ["markdown"] = md });
+                }
+                var payload = new JObject
+                {
+                    ["parts"]       = partsJson,
+                    ["index"]       = part.Index,
+                    ["feedback"]    = note.Trim(),
+                    ["built"]       = built,
+                    ["projectName"] = _briefProjectName ?? "",
+                };
+                bool withDocument = false;
+                try
+                {
+                    if (!string.IsNullOrEmpty(_briefSourcePath) && System.IO.File.Exists(_briefSourcePath))
+                    {
+                        payload["fileName"] = System.IO.Path.GetFileName(_briefSourcePath);
+                        AddBriefDocument(payload, _briefSourcePath);
+                        withDocument = true;
+                    }
+                }
+                catch { /* the document moved or is locked: rework from the brief and the note alone */ }
+
+                var json = await RunBriefJobAsync(BriefGenerateUrl.Replace("/generate", "/rework"), payload, $"Reworking Part {part.Index}…");
+                var np = (json["parts"] as JArray)?.FirstOrDefault();
+                var markdown = np?["markdown"]?.ToString();
+                if (string.IsNullOrWhiteSpace(markdown)) throw new Exception("the reworked part came back empty; your part is unchanged");
+                if (_briefParts == null || i >= _briefParts.Count || !ReferenceEquals(_briefParts[i], part)) return;   // the brief was stopped or replaced meanwhile
+
+                // Keep the version being replaced beside it, one deep, so a rework can be undone by hand.
+                string kept = null;
+                try
+                {
+                    if (!string.IsNullOrEmpty(part.Path) && System.IO.File.Exists(part.Path))
+                    {
+                        kept = System.IO.Path.ChangeExtension(part.Path, null) + "_before_rework.md";
+                        System.IO.File.Copy(part.Path, kept, true);
+                    }
+                    if (!string.IsNullOrEmpty(part.Path)) System.IO.File.WriteAllText(part.Path, markdown);
+                }
+                catch (Exception io) { AddAssistantMessage($"The reworked part could not be saved to `{part.Path}` ({io.Message}). It is loaded below, but the file on disk is the earlier version."); part.Path = null; }
+                part.Markdown = markdown;
+                var title = np?["title"]?.ToString();
+                if (!string.IsNullOrWhiteSpace(title)) part.Title = title;
+
+                var usage = json["usage"];
+                TelemetryService.Track(_bimMonkeyApiKey, "brief_part_reworked", metadata: new
+                {
+                    index = part.Index, total = part.Total, built, with_document = withDocument, note_chars = note.Trim().Length,
+                    input_tokens = usage?["input_tokens"]?.Value<int>() ?? 0,
+                    output_tokens = usage?["output_tokens"]?.Value<int>() ?? 0,
+                });
+                AddAssistantMessage($"Part {part.Index} of {part.Total} is reworked and attached below" +
+                    (kept != null ? $"; the earlier version is saved as `{System.IO.Path.GetFileName(kept)}` in the same folder" : "") + ". " +
+                    (built ? "This part was already built, so the message asks Banana Chat to build only what is new or changed. " : "") +
+                    "Read it over, then press Send.");
+                LoadBriefPart(i);
+            }
+            catch (Exception ex)
+            {
+                AddErrorMessage($"Magic Wand could not rework Part {part.Index}: {ex.Message}");
+                if (_briefParts != null && _briefReworkBtn != null) _briefReworkBtn.Visibility = Visibility.Visible;
+                if (_briefParts != null && built && part.Index < part.Total) _briefNextBtn.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                _briefReworking = false;
+                HideProgress();
+                SetProcessing(false);
+            }
+        }
+
+        /// <summary>Small dialog: what is this part missing? Returns null when cancelled.</summary>
+        private string AskBriefReworkNote(BriefPart part, bool built)
+        {
+            string result = null;
+            var dialog = new Window
+            {
+                Title = $"Rework Part {part.Index} of {part.Total}",
+                Width = 460, Height = 320,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = System.Windows.Window.GetWindow(this),
+                Background = ChatTheme.SurfaceAlt,
+                ResizeMode = ResizeMode.NoResize
+            };
+            var stack = new StackPanel { Margin = new Thickness(20) };
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"What is \"{part.Title}\" missing, or what should change?",
+                Foreground = ChatTheme.TextPrimary, FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6)
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = (built ? "This part was already built; say what it left out. " : "") +
+                       "Only this part is rewritten. Example: \"the closets in bedrooms 2 and 3 are missing, and the hall is 3'-6\" clear, not 3'-0\".\"",
+                Foreground = ChatTheme.TextSecondary, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
+            });
+            var noteBox = new System.Windows.Controls.TextBox
+            {
+                Height = 110, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Background = ChatTheme.Input, Foreground = ChatTheme.TextPrimary, BorderBrush = ChatTheme.Border, Padding = new Thickness(8)
+            };
+            stack.Children.Add(noteBox);
+            var buttonPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 15, 0, 0) };
+            var cancelBtn = new Button
+            {
+                Content = "Cancel", IsCancel = true, Padding = new Thickness(20, 8, 20, 8), Margin = new Thickness(0, 0, 10, 0),
+                Background = ChatTheme.Input, Foreground = ChatTheme.TextPrimary, BorderBrush = ChatTheme.Border
+            };
+            cancelBtn.Click += (s, e) => dialog.Close();
+            buttonPanel.Children.Add(cancelBtn);
+            var okBtn = CreateButton("Rework this part", true);
+            okBtn.IsEnabled = false;
+            noteBox.TextChanged += (s, e) => okBtn.IsEnabled = noteBox.Text.Trim().Length >= 3;
+            okBtn.Click += (s, e) => { result = noteBox.Text; dialog.Close(); };
+            buttonPanel.Children.Add(okBtn);
+            stack.Children.Add(buttonPanel);
+            dialog.Content = stack;
+            dialog.Loaded += (s, e) => noteBox.Focus();
+            dialog.ShowDialog();
+            return result;
         }
 
         private void UpdateBriefBanner(string text)
@@ -1499,6 +1697,8 @@ namespace RevitMCPBridge2026.AgentFramework
         private void EndBrief()
         {
             _briefParts = null; _briefIndex = -1; _briefPartRunning = false;
+            _briefBuilt.Clear(); _briefSourcePath = null; _briefProjectName = null;
+            if (_briefReworkBtn != null) _briefReworkBtn.Visibility = Visibility.Collapsed;
             _pendingAttachments.RemoveAll(a => a.TextData != null && a.Label != null && a.Label.StartsWith("Brief "));
             RefreshAttachmentPreview();
             if (_briefBanner != null) _briefBanner.Visibility = Visibility.Collapsed;
