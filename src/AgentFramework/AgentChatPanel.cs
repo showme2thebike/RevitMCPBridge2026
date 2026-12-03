@@ -93,7 +93,10 @@ namespace RevitMCPBridge2026.AgentFramework
         private string _librarySummary;        // compact approved-examples summary from Railway, injected into every prompt
         private string _memoryContext;         // last session summary + top facts from local memories.json
         private string _cadVisualRulesQuickRef; // loaded from knowledge/cad-visual-rules.md on init
-        private static readonly string PreferencesPath = Path.Combine(
+        // Per-firm local state (FirmScope.cs): preferences, memories and the saved session live under
+        // ~/.bimops/firms/<firmId>/ so one firm never reads what another firm learned on this machine.
+        private static string PreferencesPath => RevitMCPBridge.AgentFramework.FirmScope.PreferencesFile;
+        private static readonly string LegacyPreferencesPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "BIM Monkey", "preferences.json");
         private bool _isProcessing;
@@ -107,6 +110,7 @@ namespace RevitMCPBridge2026.AgentFramework
         private Border _onboardingCard;
         private bool _onboardingCardHidden;       // "Got it" this session
         private int _runsThisSession;
+        private bool _runFailed;                  // OnError fired for the run in progress: no "Was that right?" under an error
         private string _updateBannerVersion;
         private bool _updateBannerStaged;
         private string _updateBannerDismissedVersion;
@@ -218,6 +222,8 @@ namespace RevitMCPBridge2026.AgentFramework
 
             // Load config (API key and model selection)
             LoadConfig();
+            // Local memory, preferences and the saved session are per firm — resolve whose before reading any.
+            ActivateFirmScope();
 
             if (string.IsNullOrEmpty(_apiKey) && !(_useInferenceProxy && !string.IsNullOrEmpty(_bimMonkeyApiKey)))
             {
@@ -1265,6 +1271,7 @@ namespace RevitMCPBridge2026.AgentFramework
         private string _briefSourcePath, _briefProjectName;
         private readonly HashSet<int> _briefBuilt = new HashSet<int>();   // 0-based indexes of parts that finished a run
         private bool _briefReworking;
+        private readonly Dictionary<int, string> _briefCarryNotes = new Dictionary<int, string>();   // 0-based part index → rework note(s) from another part that also change it (BriefCarry.cs)
 
         private double CurrentSessionCost()
         {
@@ -1405,6 +1412,7 @@ namespace RevitMCPBridge2026.AgentFramework
                 _briefParts = parts;
                 _briefPartCosts.Clear();
                 _briefBuilt.Clear();
+                _briefCarryNotes.Clear();
                 _briefSourcePath = documentPath;
                 _briefProjectName = projectName ?? "";
                 _briefIndex = -1;
@@ -1499,7 +1507,10 @@ namespace RevitMCPBridge2026.AgentFramework
             _briefNextBtn.Visibility = Visibility.Collapsed;
             if (_briefReworkBtn != null) _briefReworkBtn.Visibility = Visibility.Visible;
             UpdateBriefBanner($"Brief: Part {part.Index} of {part.Total} loaded · {part.Title}");
-            TelemetryService.Track(_bimMonkeyApiKey, "brief_part_loaded", metadata: new { index = part.Index, total = part.Total });
+            _briefCarryNotes.TryGetValue(i, out var waitingNote);
+            var waitingText = BriefCarry.OnLoadText(part.Index, part.Total, waitingNote);
+            if (waitingText != null) AddAssistantMessage(waitingText);
+            TelemetryService.Track(_bimMonkeyApiKey, "brief_part_loaded", metadata: new { index = part.Index, total = part.Total, waiting_note = waitingText != null });
         }
 
         /// <summary>Called when the user sends a message while a brief part is loaded.</summary>
@@ -1547,7 +1558,8 @@ namespace RevitMCPBridge2026.AgentFramework
             int i = _briefIndex;
             var part = _briefParts[i];
             bool built = _briefBuilt.Contains(i);
-            var note = AskBriefReworkNote(part, built);
+            _briefCarryNotes.TryGetValue(i, out var carried);
+            var note = AskBriefReworkNote(part, built, carried);
             if (string.IsNullOrWhiteSpace(note)) return;
 
             _briefReworking = true;
@@ -1608,10 +1620,21 @@ namespace RevitMCPBridge2026.AgentFramework
                 var title = np?["title"]?.ToString();
                 if (!string.IsNullOrWhiteSpace(title)) part.Title = title;
 
+                // This part now has its note. Where the server says the note also changes other parts, keep it for them.
+                _briefCarryNotes.Remove(i);
+                var alsoAffects = BriefCarry.ParseAlsoAffects(np, part.Index, part.Total);
+                foreach (var n in alsoAffects)
+                {
+                    if (n <= part.Index) continue;   // earlier parts are not loaded again; the chat names their files instead
+                    _briefCarryNotes.TryGetValue(n - 1, out var waiting);
+                    _briefCarryNotes[n - 1] = BriefCarry.Merge(waiting, note);
+                }
+
                 var usage = json["usage"];
                 TelemetryService.Track(_bimMonkeyApiKey, "brief_part_reworked", metadata: new
                 {
                     index = part.Index, total = part.Total, built, with_document = withDocument, note_chars = note.Trim().Length,
+                    also_affects = alsoAffects.Count,
                     input_tokens = usage?["input_tokens"]?.Value<int>() ?? 0,
                     output_tokens = usage?["output_tokens"]?.Value<int>() ?? 0,
                 });
@@ -1619,6 +1642,8 @@ namespace RevitMCPBridge2026.AgentFramework
                     (kept != null ? $"; the earlier version is saved as `{System.IO.Path.GetFileName(kept)}` in the same folder" : "") + ". " +
                     (built ? "This part was already built, so the message asks Banana Chat to build only what is new or changed. " : "") +
                     "Read it over, then press Send.");
+                var carryText = BriefCarry.AfterReworkText(part.Index, alsoAffects);
+                if (carryText != null) AddAssistantMessage(carryText);
                 LoadBriefPart(i);
             }
             catch (Exception ex)
@@ -1636,7 +1661,7 @@ namespace RevitMCPBridge2026.AgentFramework
         }
 
         /// <summary>Small dialog: what is this part missing? Returns null when cancelled.</summary>
-        private string AskBriefReworkNote(BriefPart part, bool built)
+        private string AskBriefReworkNote(BriefPart part, bool built, string prefill = null)
         {
             string result = null;
             var dialog = new Window
@@ -1666,6 +1691,7 @@ namespace RevitMCPBridge2026.AgentFramework
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Background = ChatTheme.Input, Foreground = ChatTheme.TextPrimary, BorderBrush = ChatTheme.Border, Padding = new Thickness(8)
             };
+            if (!string.IsNullOrWhiteSpace(prefill)) noteBox.Text = prefill.Trim();   // a note from another part's rework that also changes this one
             stack.Children.Add(noteBox);
             var buttonPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 15, 0, 0) };
             var cancelBtn = new Button
@@ -1676,7 +1702,7 @@ namespace RevitMCPBridge2026.AgentFramework
             cancelBtn.Click += (s, e) => dialog.Close();
             buttonPanel.Children.Add(cancelBtn);
             var okBtn = CreateButton("Rework this part", true);
-            okBtn.IsEnabled = false;
+            okBtn.IsEnabled = noteBox.Text.Trim().Length >= 3;
             noteBox.TextChanged += (s, e) => okBtn.IsEnabled = noteBox.Text.Trim().Length >= 3;
             okBtn.Click += (s, e) => { result = noteBox.Text; dialog.Close(); };
             buttonPanel.Children.Add(okBtn);
@@ -1697,7 +1723,7 @@ namespace RevitMCPBridge2026.AgentFramework
         private void EndBrief()
         {
             _briefParts = null; _briefIndex = -1; _briefPartRunning = false;
-            _briefBuilt.Clear(); _briefSourcePath = null; _briefProjectName = null;
+            _briefBuilt.Clear(); _briefCarryNotes.Clear(); _briefSourcePath = null; _briefProjectName = null;
             if (_briefReworkBtn != null) _briefReworkBtn.Visibility = Visibility.Collapsed;
             _pendingAttachments.RemoveAll(a => a.TextData != null && a.Label != null && a.Label.StartsWith("Brief "));
             RefreshAttachmentPreview();
@@ -1955,7 +1981,8 @@ namespace RevitMCPBridge2026.AgentFramework
         // Config file path - use user's home directory for portability
         private static readonly string ConfigDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bimops");
         private static readonly string ConfigPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bimops", "config.json");
-        private static readonly string SessionPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bimops", "session.json");
+        private static string SessionPath => RevitMCPBridge.AgentFramework.FirmScope.SessionFile;
+        private static readonly string LegacySessionPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bimops", "session.json");
         private static readonly string DefaultModel = "claude-sonnet-5-5";
 
         // Session data for persistence
@@ -2573,12 +2600,16 @@ namespace RevitMCPBridge2026.AgentFramework
                 }
 
                 SaveConfig();
+                var firmChanged = ActivateFirmScope();
 
                 // Restart subscription gate with updated BIM Monkey key
                 RevitMCPBridge.AgentFramework.SessionTokenManager.Stop();
                 RevitMCPBridge.AgentFramework.SessionTokenManager.Start(_bimMonkeyApiKey);
 
+                // A model or Anthropic-key change keeps the live conversation; a different firm does not.
+                if (firmChanged) _agent?.ClearHistory();
                 InitializeAgent();
+                if (firmChanged) OnFirmScopeChanged();
                 dialog.Close();
             };
             stack.Children.Add(button);
@@ -3067,6 +3098,7 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
             _agent.OnError += (msg) => Dispatcher.Invoke(() =>
             {
                 _lastApiErrorMessage = RevitMCPBridge.Support.SupportRedaction.MaskAndTruncate(msg, 300);
+                _runFailed = true;
                 AddErrorMessage(msg); HideProgress(); SetProcessing(false);
             });
             // 401/402 from the chat API: static help card next to the raw error (no network call, sending stays enabled).
@@ -3075,7 +3107,7 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                 if (provider == "anthropic") ShowAnthropicKeyBanner();
                 else if (provider == "bimmonkey") ShowBimMonkeyAuthBanner(401);
             });
-            _agent.OnComplete += () => Dispatcher.Invoke(() => { HideProgress(); SetProcessing(false); OnBriefRunComplete(); OnRunCompleteForOnboarding(); });
+            _agent.OnComplete += () => Dispatcher.Invoke(() => { HideProgress(); SetProcessing(false); OnBriefRunComplete(); if (!_runFailed) OnRunCompleteForOnboarding(); });
 
             // TOKEN USAGE — split input/output display matching 0421h format
             _agent.OnUsage += (inputTokens, outputTokens, cacheRead, cacheCreation) => Dispatcher.Invoke(() =>
@@ -7073,8 +7105,61 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
         #region Memory Operation Handlers
 
         // Memory storage file path - use user's home directory for portability
-        private static readonly string MemoryDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bimops", "memory");
-        private static readonly string MemoryFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bimops", "memory", "memories.json");
+        private static string MemoryDir => RevitMCPBridge.AgentFramework.FirmScope.MemoryDir;
+        private static string MemoryFile => RevitMCPBridge.AgentFramework.FirmScope.MemoryFile;
+        private static readonly string LegacyMemoryFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".bimops", "memory", "memories.json");
+
+        /// <summary>
+        /// Points the local state at the firm that owns the current BIM Monkey key. Files from builds
+        /// that kept one shared set per Windows account are adopted once, by the installer-key firm only.
+        /// Returns true when the firm changed.
+        /// </summary>
+        private bool ActivateFirmScope()
+        {
+            try
+            {
+                return RevitMCPBridge.AgentFramework.FirmScope.Activate(
+                    _bimMonkeyApiKey,
+                    ReadBimMonkeyKeyFromClaudeMd(),
+                    () => new[]
+                    {
+                        new KeyValuePair<string, string>(LegacyMemoryFile, MemoryFile),
+                        new KeyValuePair<string, string>(LegacySessionPath, SessionPath),
+                        new KeyValuePair<string, string>(LegacyPreferencesPath, PreferencesPath),
+                    });
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AgentChatPanel] Firm scope activation failed: {ex.Message}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// A different firm signed in through Settings: nothing from the previous firm carries over.
+        /// Clears the conversation and the learned state held in memory, then loads the new firm's own.
+        /// </summary>
+        private void OnFirmScopeChanged()
+        {
+            try
+            {
+                _chatHistory.Children.Clear();
+                _agent?.ClearHistory();
+                _sessionMessages.Clear();
+                _streamingTextBox = null;
+                _streamingContainer = null;
+                _correctionsKnowledge = null;
+                _memoryContext = null;
+                try { PreferenceLearner.Instance.ClearAllPreferences(); } catch { }
+                AddSystemMessage("Signed in to a different firm. Starting a new chat with that firm's own memory.");
+                _ = LoadPreferencesAndCorrectionsAsync();
+                TryRestoreAgentState();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[AgentChatPanel] Firm scope change handling failed: {ex.Message}");
+            }
+        }
 
         /// <summary>
         /// Handle memory operation tools locally (no MCP needed)
@@ -8771,6 +8856,7 @@ CURRENT PROJECT: {projectName}";
                 }
 
                 TrackPromptProfile(systemPrompt, startupBlock, firmBlock, correctionsBlock, cadVisualBlock, libraryBlock, memoryBlock, projectNotesBlock, persistentIntelBlock);
+                _runFailed = false;
                 await _agent.RunAsync(message, systemPrompt);
             }
             catch (Exception ex)

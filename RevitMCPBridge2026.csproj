@@ -56,6 +56,7 @@
     <Compile Remove="src\AgentFramework\ScriptGuards.cs" />
     <Compile Remove="src\AgentFramework\KnowledgeStore.cs" />
     <Compile Remove="src\AgentFramework\OnboardingNudge.cs" />
+    <Compile Remove="src\AgentFramework\BriefCarry.cs" />
     <Compile Remove="src\ScriptMethods.cs" />
     <Compile Remove="src\SavedScriptsMethods.cs" />
     <Compile Remove="src\Voice\**" />
@@ -101,8 +102,17 @@
     <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
-  <!-- Local Revit references — preferred when matching Revit version is installed -->
-  <ItemGroup Condition="Exists('C:\Program Files\Autodesk\Revit $(RevitYear)\RevitAPI.dll')">
+  <!-- Revit references. Release builds compile against the NuGet API stubs of each year's FIRST release, so one DLL
+       loads in every point release of that year. The installed Revit is NOT used by default: Revit 2026.5 moved to
+       .NET 10, its RevitAPI.dll references System.Runtime 10, and a net8 build against it fails with CS1705
+       (found 2026-12-03, the day Revit 2026.5 was installed on the build PC). A net8 DLL built against 2026.0 loads
+       in 2026.0 through 2026.5. Pass -p:UseInstalledRevit=true to compile against the local install on purpose. -->
+  <PropertyGroup>
+    <UseInstalledRevit Condition="'$(UseInstalledRevit)' == ''">false</UseInstalledRevit>
+    <RevitInstalled>false</RevitInstalled>
+    <RevitInstalled Condition="'$(UseInstalledRevit)' == 'true' AND Exists('C:\Program Files\Autodesk\Revit $(RevitYear)\RevitAPI.dll')">true</RevitInstalled>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RevitInstalled)' == 'true' AND Exists('C:\Program Files\Autodesk\Revit $(RevitYear)\RevitAPI.dll')">
     <Reference Include="RevitAPI">
       <HintPath>C:\Program Files\Autodesk\Revit $(RevitYear)\RevitAPI.dll</HintPath>
       <Private>False</Private>
@@ -117,13 +127,13 @@
     </Reference>
   </ItemGroup>
 
-  <!-- NuGet Revit API stubs — fallback when matching Revit version is not installed locally -->
+  <!-- NuGet Revit API stubs: the default -->
   <!-- 2027: pin to 2027.0.2 (earliest available in the 2027 series on NuGet) -->
-  <ItemGroup Condition="'$(RevitYear)' == '2027' AND !Exists('C:\Program Files\Autodesk\Revit 2027\RevitAPI.dll')">
+  <ItemGroup Condition="'$(RevitYear)' == '2027' AND '$(RevitInstalled)' != 'true'">
     <PackageReference Include="Revit_All_Main_Versions_API_x64" Version="2027.0.2" />
   </ItemGroup>
-  <!-- 2024/2025: fall back to NuGet stubs when only a newer Revit is installed -->
-  <ItemGroup Condition="'$(RevitYear)' != '2027' AND !Exists('C:\Program Files\Autodesk\Revit $(RevitYear)\RevitAPI.dll')">
+  <!-- 2024/2025/2026: the year's first release -->
+  <ItemGroup Condition="'$(RevitYear)' != '2027' AND '$(RevitInstalled)' != 'true'">
     <PackageReference Include="Revit_All_Main_Versions_API_x64" Version="$(RevitYear).0.0" />
   </ItemGroup>
 
