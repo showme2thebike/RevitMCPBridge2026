@@ -3678,6 +3678,36 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                     Margin = new Thickness(0, i == 0 ? 0 : 4, 0, 0),
                 });
             }
+            // Starter tasks: one click sends a first request, so nobody has to invent one
+            var starters = OnboardingNudge.StarterTasks(_onboardingState);
+            if (starters.Length > 0)
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = "Or start with one of these. They only read the model.",
+                    Foreground = ChatTheme.SuccessText,
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 8, 0, 0),
+                });
+                var starterRow = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+                foreach (var task in starters)
+                {
+                    var captured = task;
+                    var btn = MakeUpdateButton(captured.Label, ChatTheme.Neutral, false);
+                    btn.Margin = new Thickness(0, 4, 6, 0);
+                    btn.ToolTip = captured.Prompt;
+                    btn.Click += async (s, e) =>
+                    {
+                        if (_isProcessing || _inputTextBox == null) return;
+                        TelemetryService.Track(_bimMonkeyApiKey, "onboarding_nudge", metadata: new { kind = "starter_task", task = captured.Id });
+                        _inputTextBox.Text = captured.Prompt;
+                        await SendMessage();
+                    };
+                    starterRow.Children.Add(btn);
+                }
+                stack.Children.Add(starterRow);
+            }
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
             var gotIt = MakeUpdateButton("Got it", ChatTheme.Neutral, false);
             gotIt.Click += (s, e) => { _onboardingCardHidden = true; HideOnboardingCard(); TelemetryService.Track(_bimMonkeyApiKey, "onboarding_nudge", metadata: new { kind = "card_dismissed" }); };
@@ -3703,12 +3733,41 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
             try
             {
                 _runsThisSession++;
+                if (OnboardingNudge.ShouldAskAfterRun(_onboardingState, _runsThisSession)) AskWasThatRight();
                 var text = OnboardingNudge.AfterRunText(_onboardingState, _runsThisSession);
                 if (text == null) return;
                 AddSystemMessage(text);
                 TelemetryService.Track(_bimMonkeyApiKey, "onboarding_nudge", metadata: new { kind = "after_run", runs_session = _runsThisSession, runs_total = _onboardingState?.Runs ?? 0 });
             }
             catch { }
+        }
+
+        /// <summary>
+        /// "Was that right?" under a finished run, until the firm's first correction. "No, fix it" puts the opening of a
+        /// correction in the send box; the user finishes the sentence and the existing correction flow stores the rule.
+        /// </summary>
+        private void AskWasThatRight()
+        {
+            var run = _runsThisSession;
+            TelemetryService.Track(_bimMonkeyApiKey, "onboarding_nudge", metadata: new { kind = "ask_shown", runs_session = run });
+            AddConfirmMessage(OnboardingNudge.AskText,
+                (OnboardingNudge.AskYesLabel, () =>
+                {
+                    TelemetryService.Track(_bimMonkeyApiKey, "onboarding_nudge", metadata: new { kind = "ask_yes", runs_session = run });
+                    AddSystemMessage(OnboardingNudge.AskYesReply);
+                    return Task.CompletedTask;
+                }),
+                (OnboardingNudge.AskNoLabel, () =>
+                {
+                    TelemetryService.Track(_bimMonkeyApiKey, "onboarding_nudge", metadata: new { kind = "ask_no", runs_session = run });
+                    if (_inputTextBox != null)
+                    {
+                        _inputTextBox.Text = OnboardingNudge.FixPrefill;
+                        _inputTextBox.Focus();
+                        _inputTextBox.CaretIndex = _inputTextBox.Text.Length;
+                    }
+                    return Task.CompletedTask;
+                }));
         }
 
         /// <summary>A correction was stored this session: say it was kept, count it, and retire the card.</summary>

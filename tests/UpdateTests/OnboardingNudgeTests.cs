@@ -62,6 +62,46 @@ namespace RevitMCPBridge.UpdateTests
             Assert.Equal("Kept. That's rule 1 for Your firm.", OnboardingNudge.KeptText(null, 0));
         }
 
+        // 2026-12-02: Bill declined ("took more time to tell it, supervise, verify and edit than to do by hand") having never
+        // corrected a result. The ask and the starter tasks are for exactly the states his trial sat in.
+        [Fact]
+        public void Was_that_right_is_asked_on_runs_one_three_and_six_until_the_first_correction()
+        {
+            var bill = Firm(2, 4791, 0, 77);
+            var asked = new System.Collections.Generic.List<int>();
+            for (int run = 1; run <= 12; run++) if (OnboardingNudge.ShouldAskAfterRun(bill, run)) asked.Add(run);
+            Assert.Equal(new[] { 1, 3, 6 }, asked);
+            Assert.True(OnboardingNudge.ShouldAskAfterRun(Firm(0, 0, 0, 0), 1));        // day one, before any upload
+            Assert.False(OnboardingNudge.ShouldAskAfterRun(Firm(2, 4791, 1, 77), 1));   // one correction ends it
+            Assert.False(OnboardingNudge.ShouldAskAfterRun(Firm(5, 58965, 0, 900, rules: 382), 1));
+            Assert.False(OnboardingNudge.ShouldAskAfterRun(null, 1));                   // state unknown: say nothing
+        }
+
+        [Fact]
+        public void Fix_prefill_opens_a_correction_and_leaves_the_rule_to_the_user()
+        {
+            Assert.StartsWith("That's not right", OnboardingNudge.FixPrefill);         // a phrase IsNegativeCorrectionSignal matches
+            Assert.EndsWith(": ", OnboardingNudge.FixPrefill);
+        }
+
+        [Fact]
+        public void Starter_tasks_only_read_the_model_and_the_standards_audit_waits_for_standards()
+        {
+            var dayOne = OnboardingNudge.StarterTasks(Firm(0, 0, 0, 0));
+            Assert.Equal(new[] { "room_tags", "sheet_titles", "view_audit" }, System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(dayOne, t => t.Id)));
+            var withStandards = OnboardingNudge.StarterTasks(Firm(2, 4791, 0, 77));
+            Assert.Equal("standards_audit", withStandards[0].Id);
+            Assert.Equal(4, withStandards.Length);
+            foreach (var t in withStandards)
+            {
+                Assert.EndsWith("Do not change anything.", t.Prompt);
+                Assert.True(t.Label.Length <= 28, t.Label);
+                Assert.DoesNotContain("Wood Studio", t.Prompt);
+            }
+            Assert.Empty(OnboardingNudge.StarterTasks(Firm(2, 4791, 1, 77)));           // gone with the card
+            Assert.Empty(OnboardingNudge.StarterTasks(null));
+        }
+
         [Fact]
         public void Card_never_mentions_another_firm()
         {
