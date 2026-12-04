@@ -20,6 +20,7 @@ Rules
 - Never delete, purge or rename anything until you've shown me the list and I say yes.
 - Work one phase at a time. Save after each one. Report every item as DONE, NOT DONE (with the reason) or NEEDS MY CALL.
 - If you're not sure something is reusable, keep it and flag it.
+- If you could not read a category, or only read part of it, say so by name. Never leave it out silently.
 
 Phase 1: Take inventory (change nothing)
 List what's here: view templates, filters, families and types, wall, floor, roof and ceiling assemblies, detail views, drafting views, legends, schedules, general notes, keynotes, text and dimension styles, line styles, fill patterns, materials, title blocks, sheets, project and shared parameters, levels, grids, links, imports and warnings.
@@ -54,6 +55,7 @@ Rules
 - Never delete, purge or rename anything until you've shown me the list and I say yes.
 - Work one phase at a time. Report every item as DONE, NOT DONE (with the reason) or NEEDS MY CALL.
 - If you're not sure something should change, leave it and flag it.
+- If you could not read a category, or only read part of it, say so by name. Never leave it out silently.
 
 Phase 1: Compare (change nothing)
 Take inventory of the template: view templates, filters, families and types, assemblies, details, legends, schedules, general notes, keynotes, text and dimension styles, line styles, fill patterns, title blocks, sheets and parameters. Then compare it with my office standards as you know them now, including my saved corrections. List what is missing, what is out of date and what contradicts a standard.

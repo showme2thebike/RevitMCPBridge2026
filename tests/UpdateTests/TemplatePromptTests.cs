@@ -29,6 +29,8 @@ namespace UpdateTests
             Assert.Contains("Never delete, purge or rename anything until you've shown me the list and I say yes.", p);
             Assert.Contains("one phase at a time", p);
             Assert.Contains("NEEDS MY CALL", p);
+            // Phase 2 sorts only what Phase 1 found, so a category that could not be read has to be named.
+            Assert.Contains("If you could not read a category, or only read part of it, say so by name.", p);
         }
 
         [Fact]
