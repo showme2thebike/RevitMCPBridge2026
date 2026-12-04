@@ -460,6 +460,19 @@ namespace RevitMCPBridge
             magicWandButton.LargeImage = CreateButtonIcon("wand", 32);
             magicWandButton.Image      = CreateButtonIcon("wand", 16);
 
+            // Project Template — a ready-made, phased request that turns a copy of a finished project into the office template
+            var projectTemplateButtonData = new PushButtonData("ProjectTemplate", "Project\nTemplate", asm,
+                "RevitMCPBridge.Commands.ProjectTemplateCommand")
+            {
+                ToolTip = "Turn a copy of your best finished project into your office template, or improve the template you already have",
+                LongDescription = "Puts a ready-made request into Banana Chat. It takes inventory, sorts what to keep, cleans out the "
+                    + "project and saves a template, one phase at a time. Nothing runs until you press Send, and it shows you a list "
+                    + "before it removes anything.\n\nRun it again after you upload more drawings to get the next 3 improvements.",
+            };
+            var projectTemplateButton = scriptsPanel.AddItem(projectTemplateButtonData) as PushButton;
+            projectTemplateButton.LargeImage = CreateButtonIcon("template", 32);
+            projectTemplateButton.Image      = CreateButtonIcon("template", 16);
+
             // ── Server Control ────────────────────────────────────────────
             var serverPanel = application.CreateRibbonPanel(_tabName, "Server Control");
 
@@ -617,6 +630,7 @@ namespace RevitMCPBridge
                 { "StopMCPServer",     "2" },
                 { "MCPServerStatus",   "3" },
                 { "ModelCheck",        "M" },
+                { "ProjectTemplate",   "N" },  // Project Template — Alt→BM→N (new letter; existing keys never move)
                 { "Standards",         "A" },
                 { "VicinityMap",       "V" },
                 { "Digitize",          "D" },
@@ -981,6 +995,9 @@ namespace RevitMCPBridge
                             break;
                         case "wand":
                             DrawWandIcon(dc, size);
+                            break;
+                        case "template":
+                            DrawTemplateIcon(dc, size);
                             break;
                         case "overlapfix":
                             DrawOverlapFixIcon(dc, size);
@@ -1928,6 +1945,39 @@ namespace RevitMCPBridge
                 ctx.LineTo(new Point(bx - bs * 0.25, by - bs * 0.55),    true, false);
             }
             dc.DrawGeometry(dark, null, bolt);
+        }
+
+        private void DrawTemplateIcon(DrawingContext dc, int size)
+        {
+            // A sheet with a folded corner, two rule lines and a small star: white fill, mid-grey outline like the wand
+            double s       = size / 32.0;
+            var fill       = new SolidColorBrush(Colors.White);
+            var grey       = new SolidColorBrush(Color.FromRgb(120, 120, 120));
+            var outlinePen = new Pen(grey, Math.Max(1, 1.4 * s)) { LineJoin = PenLineJoin.Round };
+
+            var page = new StreamGeometry();
+            using (var ctx = page.Open())
+            {
+                ctx.BeginFigure(new Point(6 * s, 3 * s), true, true);
+                ctx.LineTo(new Point(19 * s, 3 * s), true, false);
+                ctx.LineTo(new Point(25 * s, 9 * s), true, false);
+                ctx.LineTo(new Point(25 * s, 29 * s), true, false);
+                ctx.LineTo(new Point(6 * s, 29 * s), true, false);
+            }
+            dc.DrawGeometry(fill, outlinePen, page);
+
+            var fold = new StreamGeometry();
+            using (var ctx = fold.Open())
+            {
+                ctx.BeginFigure(new Point(19 * s, 3 * s), false, false);
+                ctx.LineTo(new Point(19 * s, 9 * s), true, false);
+                ctx.LineTo(new Point(25 * s, 9 * s), true, false);
+            }
+            dc.DrawGeometry(null, outlinePen, fold);
+
+            dc.DrawLine(outlinePen, new Point(10 * s, 14 * s), new Point(21 * s, 14 * s));
+            dc.DrawLine(outlinePen, new Point(10 * s, 19 * s), new Point(17 * s, 19 * s));
+            DrawFourPointStar(dc, fill, outlinePen, 20.5 * s, 23.5 * s, 5.5 * s, 2.0 * s);
         }
 
         private void DrawWandIcon(DrawingContext dc, int size)

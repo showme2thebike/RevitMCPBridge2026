@@ -1355,6 +1355,24 @@ namespace RevitMCPBridge2026.AgentFramework
             }
         }
 
+        /// <summary>
+        /// Puts a ready-made request in the input box for the user to read and send. Used by ribbon buttons
+        /// that start a long, phased job (Project Template). Nothing is sent from here.
+        /// </summary>
+        public void PrefillPrompt(string prompt, string note)
+        {
+            if (_inputTextBox == null || string.IsNullOrEmpty(prompt)) return;
+            if (_isProcessing)
+            {
+                AddAssistantMessage("Banana Chat is still working on the last request. Wait for it to finish, then click the button again.");
+                return;
+            }
+            if (!string.IsNullOrEmpty(note)) AddAssistantMessage(note);
+            _inputTextBox.Text = prompt;
+            _inputTextBox.Focus();
+            _inputTextBox.CaretIndex = 0;
+        }
+
         /// <summary>Magic Wand entry point: send the document to the server, save the parts, load Part 1.</summary>
         public async Task StartMagicWandAsync(string documentPath, string projectName, string projectDir)
         {
@@ -7124,7 +7142,8 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                     () => new[]
                     {
                         new KeyValuePair<string, string>(LegacyMemoryFile, MemoryFile),
-                        new KeyValuePair<string, string>(LegacySessionPath, SessionPath),
+                        // The saved chat is NOT adopted: a pre-scope session.json may hold another firm's last
+                        // conversation (two keys used on one Windows account), so every firm starts its own.
                         new KeyValuePair<string, string>(LegacyPreferencesPath, PreferencesPath),
                     });
             }

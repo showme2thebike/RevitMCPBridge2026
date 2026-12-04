@@ -57,12 +57,14 @@
     <Compile Remove="src\AgentFramework\KnowledgeStore.cs" />
     <Compile Remove="src\AgentFramework\OnboardingNudge.cs" />
     <Compile Remove="src\AgentFramework\BriefCarry.cs" />
+    <Compile Remove="src\AgentFramework\TemplatePrompt.cs" />
     <Compile Remove="src\ScriptMethods.cs" />
     <Compile Remove="src\SavedScriptsMethods.cs" />
     <Compile Remove="src\Voice\**" />
     <Compile Remove="src\Commands\AnnotationCleanupCommand.cs" />
     <Compile Remove="src\Commands\DigitizeCommand.cs" />
     <Compile Remove="src\Commands\MagicWandCommand.cs" />
+    <Compile Remove="src\Commands\ProjectTemplateCommand.cs" />
     <Compile Remove="src\Commands\ModelCheckCommand.cs" />
     <Compile Remove="src\Commands\OccupancyCommand.cs" />
     <Compile Remove="src\Commands\OccupancyDialog.cs" />
