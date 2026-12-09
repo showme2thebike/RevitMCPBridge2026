@@ -1077,8 +1077,9 @@ namespace RevitMCPBridge
                 dc.DrawGeometry(fill, pen, body);
                 dc.DrawEllipse(fill, pen, new Point(cx, headY), headR, headR);
             }
-            Person(20*s2, 10*s2, 4*s2, 13*s2, 27*s2);   // back person (right)
-            Person(12*s2, 11.5*s2, 4.6*s2, 15*s2, 28*s2); // front person (left), drawn over
+            // 2026-12-09 (Barrett): shoulders moved up to meet the heads, and the pair centred in the square.
+            Person(20*s2, 12.5*s2, 4*s2, 13*s2, 24.5*s2);   // back person (right)
+            Person(12*s2, 14*s2, 4.6*s2, 15*s2, 27*s2); // front person (left), drawn over
         }
 
         /// <summary>Web App: a browser window with a title bar.</summary>
