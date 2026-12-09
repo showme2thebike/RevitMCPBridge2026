@@ -25,7 +25,7 @@ namespace RevitMCPBridge2026.Connect
             try
             {
                 var key = RevitMCPBridge.AgentFramework.SessionTokenManager.ReadBimMonkeyApiKey();
-                if (string.IsNullOrEmpty(key)) { TaskDialog.Show("BIM Monkey Connect", "No BIM Monkey API key found. Run the installer again or add it to Documents\\BIM Monkey\\CLAUDE.md."); return Result.Succeeded; }
+                if (string.IsNullOrEmpty(key)) { TaskDialog.Show("BIM Monkey Connect", SignInCommand.SignInFirst); return Result.Succeeded; }
                 var doc = commandData.Application.ActiveUIDocument?.Document;
                 var project = PublishSetCommand.ProjectNameFor(doc);
                 if (string.IsNullOrEmpty(project)) { TaskDialog.Show("BIM Monkey Connect", "Open a project first."); return Result.Succeeded; }

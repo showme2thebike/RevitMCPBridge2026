@@ -20,6 +20,19 @@ namespace RevitMCPBridge2026.Connect
         {
             var asm = Assembly.GetExecutingAssembly().Location;
 
+            // ── Account ────────────────────────────────────────────────────
+            // First on the tab: the App Store package has no installer wizard, so this is where a new user signs in.
+            var account = application.CreateRibbonPanel(TabName, "Account");
+            var signIn = new PushButtonData("SignIn", "Sign\nIn", asm, "RevitMCPBridge2026.Connect.SignInCommand")
+            {
+                ToolTip = "Sign in with your BIM Monkey key, or create an account",
+                LongDescription = "Paste the BIM Monkey key from the web app (Settings) or your welcome email. The key is checked, then kept on this " +
+                                  "computer for your Windows account only. Publish Set, Collaborators and Connect Assistant need you to be signed in.",
+            };
+            signIn.SetContextualHelp(new ContextualHelp(ContextualHelpType.Url, HelpUrl));
+            var signInBtn = account.AddItem(signIn) as PushButton;
+            SetIcons(signInBtn, icon, "signin");
+
             // ── Share ──────────────────────────────────────────────────────
             var share = application.CreateRibbonPanel(TabName, "Share");
 

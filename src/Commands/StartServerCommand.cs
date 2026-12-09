@@ -45,6 +45,10 @@ namespace RevitMCPBridge.Commands
 
                 var dialog = new TaskDialog("Start Server");
                 dialog.MainContent = "BIM Monkey MCP server starting. The server restarts automatically when you open a new project.";
+#if BM_CONNECT
+                // Without a key every assistant request is refused, so say what to do instead of "starting".
+                if (string.IsNullOrEmpty(bmKey)) dialog.MainContent = RevitMCPBridge2026.Connect.SignInCommand.SignInFirst;
+#endif
                 dialog.MainIcon = TaskDialogIcon.TaskDialogIconInformation;
                 dialog.Show();
                 

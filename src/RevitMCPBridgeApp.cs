@@ -160,7 +160,10 @@ namespace RevitMCPBridge
                         Log.Error(ex, "Failed to initialize ChangeTracker");
                     }
 
+#if !BM_CONNECT
                     // Initialize passive workflow observer (view navigation + model changes)
+                    // Not in Connect: the notes it writes to Documents are only ever uploaded by the full plugin's
+                    // generation runs. Connect has no such run, so it would leave files nobody reads on the user's disk.
                     try
                     {
                         WorkflowObserver.Instance.Initialize(_uiApplication);
@@ -170,6 +173,7 @@ namespace RevitMCPBridge
                     {
                         Log.Warning(ex, "WorkflowObserver failed to initialize (non-fatal)");
                     }
+#endif
 
                     // Fix: auto-restart pipe server when a new document is opened.
                     // Revit's named pipe context becomes stale after switching files —
@@ -936,6 +940,9 @@ namespace RevitMCPBridge
                         case "privacy":
                             DrawPrivacyIcon(dc, size);
                             break;
+                        case "signin":
+                            DrawSignInIcon(dc, size);
+                            break;
                         case "faq":
                             DrawFaqIcon(dc, size);
                             break;
@@ -1112,6 +1119,22 @@ namespace RevitMCPBridge
             var check = IconPen(s2, 2.4);
             dc.DrawLine(check, new Point(10.5*s2, 16*s2), new Point(14.5*s2, 20*s2));
             dc.DrawLine(check, new Point(14.5*s2, 20*s2), new Point(22*s2, 12*s2));
+        }
+
+        // Sign in: a person (head and shoulders), white fill and dark outline like the other Connect icons.
+        private void DrawSignInIcon(DrawingContext dc, int size)
+        {
+            double s2 = size / 32.0;
+            var fill = new SolidColorBrush(Colors.White);
+            var pen = IconPen(s2);
+            dc.DrawEllipse(fill, pen, new Point(16*s2, 11*s2), 5.5*s2, 5.5*s2);
+            var shoulders = new StreamGeometry();
+            using (var ctx = shoulders.Open())
+            {
+                ctx.BeginFigure(new Point(5.5*s2, 28*s2), true, true);
+                ctx.ArcTo(new Point(26.5*s2, 28*s2), new Size(10.5*s2, 9.5*s2), 0, false, SweepDirection.Clockwise, true, false);
+            }
+            dc.DrawGeometry(fill, pen, shoulders);
         }
 
         private void DrawMonkeyIcon(DrawingContext dc, int size)

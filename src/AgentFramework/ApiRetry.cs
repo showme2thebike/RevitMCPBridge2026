@@ -30,7 +30,7 @@ namespace RevitMCPBridge.AgentFramework
             {
                 try
                 {
-                    var resp = await send();
+                    var resp = await send().ConfigureAwait(false);
                     if (!IsTransientStatus(resp.StatusCode) || attempt > DelaysMs.Length)
                         return resp;
                     resp.Dispose();
@@ -41,7 +41,7 @@ namespace RevitMCPBridge.AgentFramework
                 if (attempt > DelaysMs.Length) break;
                 if (last != null)
                     System.Diagnostics.Debug.WriteLine($"[ApiRetry] {label} → {last.GetType().Name}, retrying ({attempt}/{DelaysMs.Length + 1})");
-                await Task.Delay(DelaysMs[attempt - 1]);
+                await Task.Delay(DelaysMs[attempt - 1]).ConfigureAwait(false);
             }
             if (last != null) throw last;
             throw new HttpRequestException($"{label}: gave up after {DelaysMs.Length + 1} attempts");
@@ -55,10 +55,10 @@ namespace RevitMCPBridge.AgentFramework
 
         public static async Task<string> GetStringAsync(HttpClient client, string url)
         {
-            using (var resp = await GetAsync(client, url))
+            using (var resp = await GetAsync(client, url).ConfigureAwait(false))
             {
                 resp.EnsureSuccessStatusCode();
-                return await resp.Content.ReadAsStringAsync();
+                return await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
             }
         }
 

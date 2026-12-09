@@ -90,6 +90,8 @@
     <Compile Remove="src\Connect\PublishSetCommand.cs" />
     <Compile Remove="src\Connect\CollaboratorsCommand.cs" />
     <Compile Remove="src\Connect\PrivacyCommand.cs" />
+    <Compile Remove="src\Connect\SignInCommand.cs" />
+    <Compile Remove="src\Connect\ConnectKeyStore.cs" />
   </ItemGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">

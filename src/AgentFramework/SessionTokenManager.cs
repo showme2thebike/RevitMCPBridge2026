@@ -266,6 +266,10 @@ namespace RevitMCPBridge.AgentFramework
 
         public static string ReadBimMonkeyApiKey()
         {
+#if BM_CONNECT
+            // 0. The key the user signed in with from the Connect ribbon (DPAPI, per Windows user).
+            try { var signedIn = RevitMCPBridge2026.Connect.ConnectKeyStore.Read(); if (!string.IsNullOrEmpty(signedIn)) return signedIn; } catch { }
+#endif
             // 1. CLAUDE.md in Documents\BIM Monkey
             try
             {

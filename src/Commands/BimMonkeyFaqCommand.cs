@@ -34,7 +34,11 @@ namespace RevitMCPBridge.Commands
     {
         public FaqWindow()
         {
+#if BM_CONNECT
+            Title = "BIM Monkey Connect — FAQ";
+#else
             Title = "BIM Monkey — FAQ";
+#endif
             Width = 750;
             Height = 720;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -77,6 +81,12 @@ namespace RevitMCPBridge.Commands
             html.AppendLine(".panel-label{font-size:0.78rem;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;color:#666;margin:18px 0 4px;}");
             html.AppendLine("</style></head><body>");
 
+#if BM_CONNECT
+            // BIM Monkey Connect has its own FAQ: none of the full plugin's text below (Banana Chat, the installer,
+            // Anthropic keys, generation) applies to it.
+            AppendConnectFaq(html);
+            return html.ToString();
+#else
             html.AppendLine("<table class='hdr-table'><tr>");
             html.AppendLine("<td class='hdr-logo'><img src='https://bimmonkey.ai/bimmonkey-mark.svg' height='54' alt=''></td>");
             html.AppendLine("<td class='hdr-center'><h1>BIM Monkey &mdash; Frequently Asked Questions</h1><p>Construction documents, generated.</p></td>");
@@ -245,6 +255,67 @@ namespace RevitMCPBridge.Commands
             html.AppendLine("</div></body></html>");
 
             return html.ToString();
+#endif
         }
+
+#if BM_CONNECT
+        private static void AppendConnectFaq(StringBuilder html)
+        {
+            html.AppendLine("<table class='hdr-table'><tr>");
+            html.AppendLine("<td class='hdr-logo'><img src='https://bimmonkey.ai/bimmonkey-mark.svg' height='54' alt=''></td>");
+            html.AppendLine("<td class='hdr-center'><h1>BIM Monkey Connect &mdash; Frequently Asked Questions</h1><p>Share issued sets. Let your assistant read the model.</p></td>");
+            html.AppendLine("<td class='hdr-right'></td>");
+            html.AppendLine("</tr></table>");
+            html.AppendLine("<div class='content'>");
+
+            html.AppendLine("<h2>Getting Started</h2>");
+            html.AppendLine("<p class='step'><span class='step-num'>1.</span> On the <strong>BIM Monkey Connect</strong> tab, click <strong>Sign In</strong> and paste your BIM Monkey key. It starts with <code>bm_</code>.</p>");
+            html.AppendLine("<p class='step'><span class='step-num'>2.</span> Open a project. Connect sends a summary of the model to your BIM Monkey account: project information, sheets, levels, rooms, doors and windows. No geometry and no files.</p>");
+            html.AppendLine("<p class='step'><span class='step-num'>3.</span> Click <strong>Publish Set</strong> to share sheets with consultants, or <strong>Connect Assistant</strong> to let an AI assistant read the open model.</p>");
+
+            html.AppendLine("<h2>Your Account</h2>");
+            html.AppendLine("<p class='q'>Is this a separate account from the web app?</p><p class='a'>No. There is one BIM Monkey account. The key you sign in with here belongs to the same account you use at <a href='https://app.bimmonkey.ai'>app.bimmonkey.ai</a>, and everything you publish from Revit appears there.</p>");
+            html.AppendLine("<p class='q'>Where is my key?</p><p class='a'>In the web app under <strong>Settings</strong>, in the API key card, and in your welcome email.</p>");
+            html.AppendLine("<p class='q'>I do not have an account yet.</p><p class='a'>Click <strong>Sign In</strong>, then <strong>Create an account</strong>. Your key is emailed to you when you sign up.</p>");
+            html.AppendLine("<p class='q'>Do I need a key from Anthropic or another AI company?</p><p class='a'>No. BIM Monkey Connect only needs your BIM Monkey key.</p>");
+            html.AppendLine("<p class='q'>How do I switch accounts or sign out?</p><p class='a'>Click <strong>Sign In</strong>. Paste a different key to switch, or click <strong>Sign out</strong>. The key is kept on this computer for your Windows account only.</p>");
+
+            html.AppendLine("<h2>Sharing a Set</h2>");
+            html.AppendLine("<p class='q'>What does Publish Set do?</p><p class='a'>It exports the sheets you pick to PDF and publishes them as the next issue of the project in the web app. Each collaborator you name receives a personal link that shows only those sheets and lets them ask questions about them. You see a preview and confirm before anything is exported or sent.</p>");
+            html.AppendLine("<p class='q'>Who can see my set?</p><p class='a'>Only the people you name. Click <strong>Collaborators</strong> to see who holds a link to the open project and to revoke one. The issued sets and the other links stay.</p>");
+            html.AppendLine("<p class='q'>Collaborators says no one holds a link yet.</p><p class='a'>Publish a set for this project and name at least one collaborator. The project is matched by the Revit file&apos;s name.</p>");
+
+            html.AppendLine("<h2>Connecting an Assistant</h2>");
+            html.AppendLine("<p class='q'>What does Connect Assistant do?</p><p class='a'>It starts a read-only connection to the open model, so Claude Desktop or another MCP assistant can answer questions about sheets, rooms, levels, doors, windows and the model&apos;s history. Setup steps are at <a href='https://bimmonkey.ai/agents'>bimmonkey.ai/agents</a>.</p>");
+            html.AppendLine("<p class='q'>Can the assistant change my model?</p><p class='a'>No. BIM Monkey Connect refuses every request that would change the model.</p>");
+            html.AppendLine("<p class='q'>How do I stop it?</p><p class='a'>Click <strong>Disconnect</strong>. <strong>Status</strong> shows whether an assistant is connected.</p>");
+            html.AppendLine("<p class='q'>I also have the full BIM Monkey plugin.</p><p class='a'>Both can be installed. Stop the server on the BIM Monkey tab before you click Connect Assistant here, so only one is answering.</p>");
+
+            html.AppendLine("<h2>Ribbon Buttons</h2>");
+            html.AppendLine("<table class='btn-table'><tr><th>Button</th><th>What it does</th></tr>");
+            html.AppendLine("<tr><td>Sign In</td><td>Sign in with your BIM Monkey key, switch accounts, or sign out.</td></tr>");
+            html.AppendLine("<tr><td>Publish Set</td><td>Publish chosen sheets as an issued set and invite collaborators.</td></tr>");
+            html.AppendLine("<tr><td>Collaborators</td><td>See who holds a link to the open project and revoke one.</td></tr>");
+            html.AppendLine("<tr><td>Standards</td><td>Shows the drawing standards your firm has taught BIM Monkey.</td></tr>");
+            html.AppendLine("<tr><td>Web App</td><td>Opens app.bimmonkey.ai: library, shared sets, standards and model history.</td></tr>");
+            html.AppendLine("<tr><td>Connect Assistant</td><td>Starts the read-only connection for an AI assistant.</td></tr>");
+            html.AppendLine("<tr><td>Disconnect</td><td>Stops that connection.</td></tr>");
+            html.AppendLine("<tr><td>Status</td><td>Shows whether an assistant is connected.</td></tr>");
+            html.AppendLine("<tr><td>Privacy</td><td>What BIM Monkey Connect collects, with a link to the full policy.</td></tr>");
+            html.AppendLine("</table>");
+
+            html.AppendLine("<h2>The Full BIM Monkey Plugin</h2>");
+            html.AppendLine("<p class='a'>BIM Monkey Connect reads and shares. The full plugin adds Banana Chat, which does drafting work inside Revit under your firm&apos;s standards. It uses the same account and the same key. See <a href='https://bimmonkey.ai/pricing'>bimmonkey.ai/pricing</a>.</p>");
+
+            html.AppendLine("<h2>Troubleshooting</h2>");
+            html.AppendLine("<p class='q'>A button says to sign in first.</p><p class='a'>Click <strong>Sign In</strong> and paste your key. Publish Set, Collaborators and Connect Assistant need you to be signed in.</p>");
+            html.AppendLine("<p class='q'>My key was not accepted.</p><p class='a'>Copy it again from the web app under Settings. A key has no spaces and starts with <code>bm_</code>. If it is still refused, email <a href='mailto:hello@bimmonkey.ai'>hello@bimmonkey.ai</a>.</p>");
+            html.AppendLine("<p class='q'>Sign In says it could not reach BIM Monkey.</p><p class='a'>Check your internet connection and try again. Nothing is saved until the key has been checked.</p>");
+
+            html.AppendLine("<h2>Support</h2>");
+            html.AppendLine("<p class='a'>Email <a href='mailto:hello@bimmonkey.ai'>hello@bimmonkey.ai</a> or visit <a href='https://app.bimmonkey.ai'>app.bimmonkey.ai</a>.</p>");
+            html.AppendLine("</div></body></html>");
+        }
+#endif
     }
 }
