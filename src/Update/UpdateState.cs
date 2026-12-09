@@ -52,8 +52,15 @@ namespace RevitMCPBridge.Update
         [JsonProperty("pending")] public PendingUpdate? Pending { get; set; }
         [JsonProperty("lastShutdown")] public ShutdownRecord? LastShutdown { get; set; }
 
-        public static string DefaultDirectory =>
-            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BIM Monkey");
+        public static string DefaultDirectory => DirectoryFor(connect: false);
+
+        /// <summary>
+        /// Each edition keeps its own update state and staged downloads. Both can be installed in one
+        /// Revit; with one shared folder each acted on the other's pending installer.
+        /// </summary>
+        public static string DirectoryFor(bool connect) =>
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                connect ? "BIM Monkey Connect" : "BIM Monkey");
 
         /// <summary>Loads the state file; a missing or corrupt file yields a fresh state (never throws).</summary>
         public static UpdateState Load(string path)

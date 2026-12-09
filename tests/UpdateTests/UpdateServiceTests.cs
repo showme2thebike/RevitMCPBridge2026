@@ -248,6 +248,32 @@ namespace RevitMCPBridge.UpdateTests
         }
 
         [Fact]
+        public async Task Update_check_announces_the_build_edition_and_version()
+        {
+            // The server serves a Connect build only Connect releases, and it knows the edition from this
+            // header. A check that sends only the key is treated as the full plugin (seen 2026-12-09: a
+            // Connect build was offered, downloaded and launched the full installer).
+            using var h = new Harness();
+            h.Http.Body = _ => h.ServerResponse(ReleaseSigner.DefaultManifest(h.Now));
+            var svc = h.NewService();
+            await svc.CheckAsync("startup");
+            var sent = h.Http.Last!;
+            Assert.True(sent.Headers.TryGetValues(RevitMCPBridge.AgentFramework.PluginIdentity.CapabilitiesHeader, out var caps));
+            Assert.Equal(RevitMCPBridge.AgentFramework.PluginIdentity.Capabilities, string.Join(",", caps!));
+            Assert.True(sent.Headers.Contains(RevitMCPBridge.AgentFramework.PluginIdentity.VersionHeader));
+        }
+
+        [Fact]
+        public void Each_edition_keeps_its_own_update_state_folder()
+        {
+            var full = UpdateState.DirectoryFor(connect: false);
+            var connect = UpdateState.DirectoryFor(connect: true);
+            Assert.NotEqual(full, connect);
+            Assert.Equal(UpdateState.DefaultDirectory, full);          // the full plugin's folder does not move
+            Assert.EndsWith("BIM Monkey Connect", connect);
+        }
+
+        [Fact]
         public async Task Tampered_envelope_from_server_is_rejected()
         {
             using var h = new Harness();

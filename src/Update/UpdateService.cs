@@ -193,6 +193,9 @@ namespace RevitMCPBridge.Update
                 ApiKeyProvider = keyProvider,
                 Installed = PluginVersion.Installed,
                 RevitYear = year,
+#if BM_CONNECT
+                StateDirectory = UpdateState.DirectoryFor(connect: true),
+#endif
             };
             opts.Telemetry = (evt, meta) =>
             {
@@ -295,6 +298,9 @@ namespace RevitMCPBridge.Update
             using (var client = CreateClient(_o.CheckTimeout))
             {
                 client.DefaultRequestHeaders.Add("Authorization", $"Bearer {key}");
+                // Tell the server which edition is asking. It serves a Connect build only Connect releases;
+                // without this header it cannot tell the editions apart and falls back to the firm's channel.
+                RevitMCPBridge.AgentFramework.PluginIdentity.Stamp(client.DefaultRequestHeaders);
                 using var resp = await RevitMCPBridge.AgentFramework.ApiRetry.GetAsync(client, url).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
