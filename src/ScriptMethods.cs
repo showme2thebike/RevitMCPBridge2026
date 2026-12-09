@@ -101,14 +101,34 @@ namespace RevitMCPBridge2026
             }
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var result = ExecuteOnEngine(uiApp, code, usingsArr, out var usedAssemblies);
+            // 2026-12-09: listen to what Revit itself says while the script's changes are committed. A script can
+            // return success while Revit rejects the change ("Slab Shape Edit failed... too thin for its given type");
+            // the transaction rolls back and nothing on our side knew. The listener only records; it changes nothing
+            // about how Revit handles the failure.
+            var revitFailures = new RevitMCPBridge2026.AgentFramework.RevitFailureLog();
+            EventHandler<Autodesk.Revit.DB.Events.FailuresProcessingEventArgs> onFailures = (s, e) =>
+            {
+                try
+                {
+                    var fa = e.GetFailuresAccessor();
+                    var tx = fa.GetTransactionName();
+                    foreach (var m in fa.GetFailureMessages())
+                        revitFailures.Add(m.GetSeverity() == Autodesk.Revit.DB.FailureSeverity.Warning ? "warning" : "error", m.GetDescriptionText(), tx);
+                }
+                catch { /* recording must never affect the run */ }
+            };
+            string result; System.Collections.Generic.List<string> usedAssemblies;
+            try { uiApp.Application.FailuresProcessing += onFailures; } catch { }
+            try { result = ExecuteOnEngine(uiApp, code, usingsArr, out usedAssemblies); }
+            finally { try { uiApp.Application.FailuresProcessing -= onFailures; } catch { } }
             sw.Stop();
+            result = revitFailures.Apply(result);
             bool ok;
             try { ok = JObject.Parse(result)?["success"]?.Value<bool>() == true; }
             catch { ok = false; }
             // 2026-11-07: a third of ad hoc scripts failed at runtime (the strict probe passed them), and the
             // telemetry carried only the hash, so nothing said why. Summary is one line, paths stripped, 160 chars.
-            var errorSummary = ok ? null : RevitMCPBridge2026.AgentFramework.TelemetryService.ScriptErrorSummary(result);
+            var errorSummary = ok ? null : (revitFailures.Summary() ?? RevitMCPBridge2026.AgentFramework.TelemetryService.ScriptErrorSummary(result));
             TrackScriptExecution(source, scriptName, hash, success: ok, denied: false, durationMs: sw.ElapsedMilliseconds, usedAssemblies: null, error: errorSummary);
             // 2026-12-09: for a firm the server has switched code capture on for (one firm, by agreement), send the code
             // of a script that worked, so recurring tasks can be found. No flag in the session policy = nothing is sent.

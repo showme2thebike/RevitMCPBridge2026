@@ -81,6 +81,9 @@ namespace RevitMCPBridge2026.AgentFramework
             var s = summary;
             bool Has(string pattern) => System.Text.RegularExpressions.Regex.IsMatch(s, pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (Has(@"POLICY_DENIED")) return "policy";
+            // Revit rejected the change at commit (RevitFailureLog); the script itself ran. Checked first: the text
+            // after the prefix is Revit's own and could match any of the patterns below.
+            if (Has(@"^revit_failure:")) return "revit_failure";
             if (Has(@"^threading:|Could not load file or assembly|System\.Threading\.Tasks\.Parallel")) return "threading";
             if (Has(@"Compilation failed|\bCS\d{4}\b")) return "compile";
             if (Has(@"transaction|regenerat|modif(y|ied)[^.]*outside")) return "transaction";

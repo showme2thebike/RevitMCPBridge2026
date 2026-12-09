@@ -24,6 +24,7 @@
     <Compile Include="..\..\src\AgentFramework\ApiSuggest.cs" Link="AgentFramework\ApiSuggest.cs" />
     <Compile Include="..\..\src\AgentFramework\ApiRetry.cs" Link="AgentFramework\ApiRetry.cs" />
     <Compile Include="..\..\src\AgentFramework\ScriptCapture.cs" Link="AgentFramework\ScriptCapture.cs" />
+    <Compile Include="..\..\src\AgentFramework\RevitFailureLog.cs" Link="AgentFramework\RevitFailureLog.cs" />
     <!-- Knowledge-from-API + request identity (plugin exposure audit, Nov 2026): pure .NET -->
     <Compile Include="..\..\src\AgentFramework\PluginIdentity.cs" Link="AgentFramework\PluginIdentity.cs" />
     <Compile Include="..\..\src\AgentFramework\KnowledgeStore.cs" Link="AgentFramework\KnowledgeStore.cs" />
