@@ -44,6 +44,9 @@ namespace RevitMCPBridge2026.Connect
 
                 if (active.Count == 0)
                 {
+                    // Right after a publish the list is empty because the server is still analysing the sheets.
+                    var processing = PublishSetCommand.StillProcessingText(project, PublishSetCommand.LastPublish, DateTime.UtcNow);
+                    if (processing != null) { TaskDialog.Show("BIM Monkey Connect", processing); return Result.Succeeded; }
                     TaskDialog.Show("BIM Monkey Connect", $"No one holds a link to \"{project}\" yet.\n\nPublish a set and name collaborators to send links. {seatText}");
                     return Result.Succeeded;
                 }

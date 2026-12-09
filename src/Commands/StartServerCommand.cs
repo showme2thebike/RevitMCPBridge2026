@@ -48,6 +48,10 @@ namespace RevitMCPBridge.Commands
 #if BM_CONNECT
                 // Without a key every assistant request is refused, so say what to do instead of "starting".
                 if (string.IsNullOrEmpty(bmKey)) dialog.MainContent = RevitMCPBridge2026.Connect.SignInCommand.SignInFirst;
+                // While this message is open Revit cannot answer the assistant: requests wait until it is closed
+                // (seen 2026-12-09, three reads queued for up to three minutes behind it). Say so.
+                else dialog.MainContent = "The assistant connection is on. Close this message, then ask your assistant about the model.\n\n" +
+                                          "Your assistant can read the model only while Revit is free: it waits whenever a Revit dialog like this one is open.";
 #endif
                 dialog.MainIcon = TaskDialogIcon.TaskDialogIconInformation;
                 dialog.Show();

@@ -91,6 +91,7 @@
     <Compile Remove="src\Connect\CollaboratorsCommand.cs" />
     <Compile Remove="src\Connect\PrivacyCommand.cs" />
     <Compile Remove="src\Connect\SignInCommand.cs" />
+    <Compile Remove="src\Connect\ProgressNote.cs" />
     <Compile Remove="src\Connect\ConnectKeyStore.cs" />
   </ItemGroup>
 

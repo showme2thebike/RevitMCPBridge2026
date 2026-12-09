@@ -26,6 +26,26 @@ namespace RevitMCPBridge2026.Connect
     {
         public const string PublishUrl = "https://bimmonkey-production.up.railway.app/api/plugin/publish-set";
 
+        /// <summary>
+        /// The last set this Revit session sent, so Collaborators can explain an empty list: links are only created when
+        /// the server has finished analysing the sheets, a few minutes after the upload.
+        /// </summary>
+        internal static (string Project, DateTime AtUtc, int Collaborators)? LastPublish;
+
+        /// <summary>What to say when nobody holds a link yet. Pure, so it can be tested.</summary>
+        internal static string StillProcessingText(string project, (string Project, DateTime AtUtc, int Collaborators)? last, DateTime nowUtc)
+        {
+            if (last == null || !string.Equals(last.Value.Project, project, StringComparison.OrdinalIgnoreCase)) return null;
+            var age = nowUtc - last.Value.AtUtc;
+            if (age < TimeSpan.Zero || age > TimeSpan.FromMinutes(20)) return null;
+            var mins = Math.Max(1, (int)Math.Round(age.TotalMinutes));
+            var who = last.Value.Collaborators > 0
+                ? $"The {(last.Value.Collaborators == 1 ? "collaborator you named gets their link" : last.Value.Collaborators + " collaborators you named get their links")} by email when it finishes."
+                : "You named no collaborators for it; publish again with a name and email to send a link.";
+            return $"Your set for \"{project}\" is still being processed (sent {mins} minute{(mins == 1 ? "" : "s")} ago).\n\n" +
+                   who + " That usually takes a few minutes. Click Collaborators again shortly, or check the Inbox in the web app.";
+        }
+
         public static string ProjectNameFor(Document doc)
         {
             if (doc == null) return null;
@@ -80,6 +100,9 @@ namespace RevitMCPBridge2026.Connect
                 if (confirm.Show() != TaskDialogResult.Yes) return Result.Succeeded;
 
                 var sw = System.Diagnostics.Stopwatch.StartNew();
+                // Export and upload both run on Revit's thread; say so instead of leaving a frozen window.
+                var note = ProgressNote.Show(uiApp.MainWindowHandle, "BIM Monkey Connect — Publish set",
+                    $"Exporting {matched.Count} sheet{(matched.Count == 1 ? "" : "s")} to PDF. Revit is busy until this finishes, usually under a minute.");
                 var tempDir = Path.Combine(Path.GetTempPath(), "BimMonkeyPublish", Guid.NewGuid().ToString("N"));
                 try
                 {
@@ -93,12 +116,13 @@ namespace RevitMCPBridge2026.Connect
                     if (export["success"]?.ToObject<bool>() != true)
                     {
                         TelemetryService.Track(key, "publish_set", toolName: "PublishSetButton", success: false, durationMs: sw.ElapsedMilliseconds, metadata: new { stage = "failed", at = "export", edition = "connect" });
+                        note.Close();
                         TaskDialog.Show("BIM Monkey Connect", "PDF export failed: " + (export["error"]?.ToString() ?? "unknown") + "\n\nNothing was published.");
                         return Result.Succeeded;
                     }
                     var files = PublishSet.OrderExportedFiles((export["exportedFiles"] as JArray)?.OfType<JObject>(), matched)
                         .Select(f => f["fullPath"]?.ToString()).Where(p => !string.IsNullOrEmpty(p) && File.Exists(p)).ToList();
-                    if (files.Count == 0) { TaskDialog.Show("BIM Monkey Connect", "Revit exported no PDF files. Nothing was published."); return Result.Succeeded; }
+                    if (files.Count == 0) { note.Close(); TaskDialog.Show("BIM Monkey Connect", "Revit exported no PDF files. Nothing was published."); return Result.Succeeded; }
 
                     using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
                     client.DefaultRequestHeaders.Add("Authorization", $"Bearer {key}");
@@ -114,12 +138,14 @@ namespace RevitMCPBridge2026.Connect
                     form.Add(new StringContent(req.Notify ? "true" : "false"), "notify");
                     form.Add(new StringContent(req.AddToLibrary ? "true" : "false"), "addToLibrary");
 
+                    note.Update($"Uploading {files.Count} PDF{(files.Count == 1 ? "" : "s")} to BIM Monkey. Almost done.");
                     HttpResponseMessage resp;
                     var oldCursor = System.Windows.Forms.Cursor.Current;
                     try { System.Windows.Forms.Cursor.Current = System.Windows.Forms.Cursors.WaitCursor; resp = RevitMCPBridge.AgentFramework.ApiRetry.PostAsync(client, PublishUrl, form).GetAwaiter().GetResult(); }
                     finally { System.Windows.Forms.Cursor.Current = oldCursor; }
                     var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                     JObject server = null; try { server = JObject.Parse(body); } catch { }
+                    note.Close();
                     if (!resp.IsSuccessStatusCode)
                     {
                         TelemetryService.Track(key, "publish_set", toolName: "PublishSetButton", success: false, durationMs: sw.ElapsedMilliseconds, metadata: new { stage = "failed", at = "upload", status = (int)resp.StatusCode, edition = "connect" });
@@ -128,10 +154,11 @@ namespace RevitMCPBridge2026.Connect
                     }
                     TelemetryService.Track(key, "publish_set", toolName: "PublishSetButton", success: true, durationMs: sw.ElapsedMilliseconds,
                         metadata: new { stage = "uploaded", sheets = matched.Count, files = files.Count, collaborators = req.Collaborators.Count, notify = req.Notify, add_to_library = req.AddToLibrary, job_id = server?["jobId"]?.ToString(), planned_issue = server?["plannedIssueNumber"]?.ToString(), edition = "connect" });
+                    LastPublish = (req.ProjectName, DateTime.UtcNow, req.Collaborators.Count);
                     TaskDialog.Show("BIM Monkey Connect", PublishSet.ResultText(server, files.Count, new List<string>()));
                     return Result.Succeeded;
                 }
-                finally { try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { } }
+                finally { note.Close(); try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { } }
             }
             catch (Exception ex)
             {
