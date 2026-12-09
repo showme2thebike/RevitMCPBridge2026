@@ -89,7 +89,7 @@ namespace RevitMCPBridge2026.Connect
             var startBtn = server.AddItem(start) as PushButton;
             SetIcons(startBtn, icon, "start");
 
-            var stop = new PushButtonData("StopMCPServer", "Dis-\nconnect", asm, "RevitMCPBridge.Commands.StopServerCommand") { ToolTip = "Stop the assistant connection" };
+            var stop = new PushButtonData("StopMCPServer", "Disconnect", asm, "RevitMCPBridge.Commands.StopServerCommand") { ToolTip = "Stop the assistant connection" };
             var stopBtn = server.AddItem(stop) as PushButton;
             SetIcons(stopBtn, icon, "stop");
 
