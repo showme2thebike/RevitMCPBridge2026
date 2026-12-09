@@ -16,6 +16,9 @@ namespace RevitMCPBridge.UpdateTests
             KnowledgeStore.ResetForTests();
             KnowledgeStore.ApiKey = null;        // no network in these tests
             KnowledgeStore.LocalFallback = null;
+            // Never read this machine's real offline cache: once Revit has run here it holds the core
+            // files, and a preload with no API key would load them into the test.
+            KnowledgeStore.CachePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "bm-ks-none-" + System.Guid.NewGuid().ToString("N") + ".bin");
         }
 
         [Theory]

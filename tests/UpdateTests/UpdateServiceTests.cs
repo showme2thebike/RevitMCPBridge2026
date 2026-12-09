@@ -216,13 +216,27 @@ namespace RevitMCPBridge.UpdateTests
         [Fact]
         public async Task Replayed_manifest_version_is_rejected_as_rollback()
         {
+            // A strictly older manifestVersion is rejected and reported.
             using var h = new Harness();
             h.SaveState(new UpdateState { LastAcceptedManifestVersion = 7 });
-            h.Http.Body = _ => h.ServerResponse(ReleaseSigner.DefaultManifest(h.Now, manifestVersion: 7));
+            h.Http.Body = _ => h.ServerResponse(ReleaseSigner.DefaultManifest(h.Now, manifestVersion: 6));
             var svc = h.NewService();
             await svc.CheckAsync("startup");
             Assert.Null(svc.CurrentOffer);
             Assert.Equal("manifest_replay", h.Reason("update_verify_failed"));
+
+            // An equal manifestVersion is already applied (a second Revit session sharing the state file):
+            // no offer, no failure report, and the check is still recorded.
+            using var h1 = new Harness();
+            h1.SaveState(new UpdateState { LastAcceptedManifestVersion = 7 });
+            h1.Http.Body = _ => h1.ServerResponse(ReleaseSigner.DefaultManifest(h1.Now, manifestVersion: 7));
+            var svc1 = h1.NewService();
+            await svc1.CheckAsync("startup");
+            Assert.Null(svc1.CurrentOffer);
+            Assert.DoesNotContain(h1.Telemetry, t => t.Event == "update_verify_failed");
+            Assert.DoesNotContain(h1.Telemetry, t => t.Event == "update_offered");
+            Assert.Equal(h1.Now, h1.State().LastCheckUtc);
+            Assert.Equal(7, h1.State().LastAcceptedManifestVersion);
 
             // A strictly newer manifestVersion is accepted.
             using var h2 = new Harness();

@@ -335,10 +335,19 @@ namespace RevitMCPBridge.Update
             var manifest = verified.Manifest!;
 
             // --- R3: anti-rollback / anti-replay ---
-            if (manifest.ManifestVersion <= state.LastAcceptedManifestVersion)
+            if (manifest.ManifestVersion < state.LastAcceptedManifestVersion)
             {
                 SaveState(state);
                 VerifyFailed("manifest_replay", manifest.Version);
+                return;
+            }
+            if (manifest.ManifestVersion == state.LastAcceptedManifestVersion)
+            {
+                // The state file is shared per Windows user. Another Revit session already applied this
+                // manifest while this one keeps running the older build in memory. Not a replay: nothing to do.
+                Log.Information("[Update] {Version} (manifest {MV}) is already applied on this machine; nothing to do",
+                    manifest.Version, manifest.ManifestVersion);
+                SaveState(state);
                 return;
             }
             if (!manifest.RevitYears.Contains(_o.RevitYear, StringComparer.Ordinal))
