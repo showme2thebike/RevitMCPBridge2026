@@ -30,6 +30,7 @@ namespace RevitMCPBridge2026.AgentFramework
                 .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
                 is System.Reflection.AssemblyInformationalVersionAttribute[] attrs && attrs.Length > 0)
             ? attrs[0].InformationalVersion : null;
+        internal static string PluginVersion => _assemblyVersion;
 
         /// <summary>
         /// Metadata for a tool_call event. callMCPMethod is the gateway to 700+ Revit methods, so the tool

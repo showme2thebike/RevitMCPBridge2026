@@ -110,6 +110,10 @@ namespace RevitMCPBridge2026
             // telemetry carried only the hash, so nothing said why. Summary is one line, paths stripped, 160 chars.
             var errorSummary = ok ? null : RevitMCPBridge2026.AgentFramework.TelemetryService.ScriptErrorSummary(result);
             TrackScriptExecution(source, scriptName, hash, success: ok, denied: false, durationMs: sw.ElapsedMilliseconds, usedAssemblies: null, error: errorSummary);
+            // 2026-12-09: for a firm the server has switched code capture on for (one firm, by agreement), send the code
+            // of a script that worked, so recurring tasks can be found. No flag in the session policy = nothing is sent.
+            RevitMCPBridge2026.AgentFramework.ScriptCapture.Offer(policy, RevitMCPBridge.AgentFramework.SessionTokenManager.ApiKey,
+                ok, denied: false, source, scriptName, code, usingsArr?.Values<string>(), sw.ElapsedMilliseconds);
             // Phase 3 corpus soak (§5.1/§11 test 3.3): shadow-compile against the
             // strict allowlist off-thread and report whether this script would
             // survive the strict profile. Fire-and-forget — zero latency impact.
