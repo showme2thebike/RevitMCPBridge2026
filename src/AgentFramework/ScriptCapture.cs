@@ -18,6 +18,15 @@ namespace RevitMCPBridge2026.AgentFramework
     internal static class ScriptCapture
     {
         internal const int MaxChars = 200000;
+        internal const int MaxRequestChars = 4000;
+
+        /// <summary>The user's request, trimmed and cut to a bounded length; null when empty.</summary>
+        internal static string ClipRequest(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            var t = text.Trim();
+            return t.Length <= MaxRequestChars ? t : t.Substring(0, MaxRequestChars);
+        }
         private static readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
 
         /// <summary>True only when the server's policy for this session carries captureCode: true.</summary>
@@ -32,7 +41,7 @@ namespace RevitMCPBridge2026.AgentFramework
             => Enabled(policy) && ok && !denied && !string.IsNullOrWhiteSpace(code) && code.Length <= MaxChars;
 
         internal static string BuildBody(string source, string scriptName, string code, IEnumerable<string> usings,
-            long durationMs, string revitVersion, string pluginVersion, string runId)
+            long durationMs, string revitVersion, string pluginVersion, string runId, string request = null)
         {
             var body = new JObject
             {
@@ -45,6 +54,8 @@ namespace RevitMCPBridge2026.AgentFramework
             if (!string.IsNullOrEmpty(revitVersion)) body["revitVersion"] = revitVersion;
             if (!string.IsNullOrEmpty(pluginVersion)) body["pluginVersion"] = pluginVersion;
             if (!string.IsNullOrEmpty(runId)) body["runId"] = runId;
+            var req = ClipRequest(request);
+            if (req != null) body["request"] = req;
             return body.ToString(Formatting.None);
         }
 
@@ -56,7 +67,7 @@ namespace RevitMCPBridge2026.AgentFramework
             {
                 if (string.IsNullOrEmpty(apiKey) || !ShouldSend(policy, ok, denied, code)) return;
                 var json = BuildBody(source, scriptName, code, usings, durationMs,
-                    TelemetryService.DefaultRevitVersion, TelemetryService.PluginVersion, TelemetryService.CurrentRunId);
+                    TelemetryService.DefaultRevitVersion, TelemetryService.PluginVersion, TelemetryService.CurrentRunId, TelemetryService.CurrentRequestText);
                 _ = SendAsync(_http, apiKey, json);
             }
             catch { /* capture must never affect execution */ }

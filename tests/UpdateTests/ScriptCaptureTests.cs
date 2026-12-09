@@ -58,7 +58,17 @@ namespace RevitMCPBridge.UpdateTests
             Assert.Equal("run-1", (string)j["runId"]);
             var bare = JObject.Parse(ScriptCapture.BuildBody(null, null, "x", null, 0, null, null, null));
             Assert.Equal("adhoc", (string)bare["source"]);
-            Assert.Null(bare["scriptName"]); Assert.Null(bare["runId"]); Assert.Null(bare["pluginVersion"]);
+            Assert.Null(bare["scriptName"]); Assert.Null(bare["runId"]); Assert.Null(bare["pluginVersion"]); Assert.Null(bare["request"]);
+        }
+
+        [Fact]
+        public void Request_text_rides_along_trimmed_and_bounded()
+        {
+            var j = JObject.Parse(ScriptCapture.BuildBody("adhoc", null, "x", null, 0, null, null, "r", "  put the truss profiles on S1.3  "));
+            Assert.Equal("put the truss profiles on S1.3", (string)j["request"]);
+            var big = JObject.Parse(ScriptCapture.BuildBody("adhoc", null, "x", null, 0, null, null, "r", new string('q', ScriptCapture.MaxRequestChars + 500)));
+            Assert.Equal(ScriptCapture.MaxRequestChars, ((string)big["request"]).Length);
+            Assert.Null(ScriptCapture.ClipRequest("   ")); Assert.Null(ScriptCapture.ClipRequest(null));
         }
 
         private sealed class Recorder : HttpMessageHandler

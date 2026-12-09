@@ -427,7 +427,7 @@ namespace RevitMCPBridge2026.AgentFramework
         {
             try
             {
-                if (_runApiCalls == 0) { TelemetryService.CurrentRunId = null; return; }
+                if (_runApiCalls == 0) { TelemetryService.CurrentRunId = null; TelemetryService.CurrentRequestText = null; return; }
                 TelemetryService.Track(_bimMonkeyApiKey, "run_outcome", metadata: new
                 {
                     outcome,
@@ -701,7 +701,7 @@ namespace RevitMCPBridge2026.AgentFramework
                         Role = item.Role,
                         Content = item.Content
                     });
-                TelemetryService.CurrentRunId = null; // later events (voice, updates) belong to no run
+                TelemetryService.CurrentRunId = null; TelemetryService.CurrentRequestText = null; // later events (voice, updates) belong to no run
                 }
             }
 
@@ -755,6 +755,7 @@ namespace RevitMCPBridge2026.AgentFramework
             _runApiFailed = false;
             _runStartTime = DateTime.UtcNow;
             TelemetryService.CurrentRunId = Guid.NewGuid().ToString("N");
+            TelemetryService.CurrentRequestText = ScriptCapture.ClipRequest(userMessage);
 
             // Fire session_start once per AgentCore lifetime (first message sent)
             if (!_sessionStartSent)
