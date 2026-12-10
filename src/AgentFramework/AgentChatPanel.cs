@@ -3474,7 +3474,9 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                                 ? $"Update {m.Version} is downloaded and verified, but it was not installed at your last close because another Revit window was still open. Click Restart Revit now to install it this time, or close every Revit window and it installs on the last one."
                                 : $"Update {m.Version} downloaded and verified. It installs when you close Revit.")
                             : offer.AutoDownloadFailed
-                                ? $"Update {m.Version} could not be downloaded and verified. Try again, or it will retry on the next check."
+                                ? (offer.AutoDownloadBusy
+                                    ? $"Update {m.Version} has not finished downloading yet. Nothing is wrong and you can keep working; it tries again on the next check, or press Try again."
+                                    : $"Update {m.Version} could not be downloaded and verified. Try again, or it will retry on the next check.")
                                 : required
                                     ? $"Update required. Update {m.Version} is downloading — Banana Chat is paused until it installs when you close Revit."
                                     : $"Update {m.Version} is downloading. It installs when you close Revit.",

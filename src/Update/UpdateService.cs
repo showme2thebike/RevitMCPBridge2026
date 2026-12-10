@@ -26,6 +26,9 @@ namespace RevitMCPBridge.Update
         public bool AlreadyStaged { get; internal set; }
         /// <summary>True when the automatic background download ran and failed verification; the UI offers a manual retry.</summary>
         public bool AutoDownloadFailed { get; internal set; }
+        /// <summary>With AutoDownloadFailed: the failure was the kind that clears by itself (the file was in use by another
+        /// add-in fetching the same update, or the network dropped). The UI says so instead of "could not be verified".</summary>
+        public bool AutoDownloadBusy { get; internal set; }
         /// <summary>True when the last Revit close skipped the install because another Revit.exe was still running (2026-11-13).</summary>
         public bool DeferredAtLastClose { get; internal set; }
 
@@ -58,6 +61,10 @@ namespace RevitMCPBridge.Update
         /// </summary>
         public bool AutoDownload { get; set; } = true;
         public TimeSpan CheckTimeout { get; set; } = TimeSpan.FromSeconds(10);
+        /// <summary>Quiet retries of the background download after a failure that clears by itself (2026-12-09: two
+        /// add-ins sharing one update folder reached for the same file in the same second; the retry 68 s later
+        /// worked, but a banner had already told the user the update "could not be verified").</summary>
+        public TimeSpan[] AutoDownloadRetryDelays { get; set; } = { TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(60) };
         /// <summary>
         /// 2026-11-11: a background check on a timer, independent of the chat pane. The pane-open check only fires
         /// when the Banana Chat button is clicked, so a pane left open all day never re-checked and the close
@@ -223,8 +230,19 @@ namespace RevitMCPBridge.Update
             try { _o.Telemetry?.Invoke(eventType, metadata); } catch { }
         }
 
+        private volatile string? _lastVerifyFailReason;
+
+        /// <summary>A download failure that says nothing about the file itself: it could not be written or fetched this time.
+        /// Hash, size and signature failures are never transient.</summary>
+        internal static bool IsTransientDownloadFailure(string? reason)
+            => reason != null && (reason.StartsWith("download_exception:IOException", StringComparison.Ordinal)
+                || reason.StartsWith("download_exception:HttpRequestException", StringComparison.Ordinal)
+                || reason.StartsWith("download_exception:TaskCanceledException", StringComparison.Ordinal)
+                || reason.StartsWith("download_exception:UnauthorizedAccessException", StringComparison.Ordinal));
+
         private void VerifyFailed(string reason, string? version = null)
         {
+            _lastVerifyFailReason = reason;
             Log.Warning("[Update] verification failed: {Reason} (version {Version})", reason, version ?? "?");
             Telemetry("update_verify_failed", new { reason, version });
         }
@@ -417,9 +435,19 @@ namespace RevitMCPBridge.Update
         {
             try
             {
+                _lastVerifyFailReason = null;
                 var ok = await DownloadAsync(manifest, downloadUrl).ConfigureAwait(false);
+                // A failure that clears by itself is retried quietly before the user is told anything.
+                foreach (var delay in _o.AutoDownloadRetryDelays ?? Array.Empty<TimeSpan>())
+                {
+                    if (ok || !IsTransientDownloadFailure(_lastVerifyFailReason)) break;
+                    await Task.Delay(delay).ConfigureAwait(false);
+                    _lastVerifyFailReason = null;
+                    ok = await DownloadAsync(manifest, downloadUrl).ConfigureAwait(false);
+                }
                 if (quiet) return;
-                var again = new UpdateOfferedEventArgs(manifest, required, downloadUrl, ok) { AutoDownloadFailed = !ok };
+                var again = new UpdateOfferedEventArgs(manifest, required, downloadUrl, ok)
+                    { AutoDownloadFailed = !ok, AutoDownloadBusy = !ok && IsTransientDownloadFailure(_lastVerifyFailReason) };
                 RaiseOffer(again);
             }
             catch (Exception ex) { Log.Warning(ex, "[Update] auto-download failed"); }
