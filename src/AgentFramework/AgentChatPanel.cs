@@ -334,6 +334,10 @@ namespace RevitMCPBridge2026.AgentFramework
                         ShowPdfChoiceDialog(file);
                     else if (IsImageExtension(ext))
                         AttachImageFile(file, ext);
+                    else if (IsTextExtension(ext))
+                        AttachTextFile(file);
+                    else if (EmlReader.IsEmlExtension(ext))
+                        AttachEmailFile(file);
                 }
             };
         }
@@ -892,7 +896,7 @@ namespace RevitMCPBridge2026.AgentFramework
             _inputTextBox.AllowDrop = true;
             _inputTextBox.PreviewDragEnter += (s, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && (e.Data.GetData(DataFormats.FileDrop) as string[])?.Any(IsSupportedDropFile) == true ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
             _inputTextBox.PreviewDragOver  += (s, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && (e.Data.GetData(DataFormats.FileDrop) as string[])?.Any(IsSupportedDropFile) == true ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
-            _inputTextBox.PreviewDrop      += (s, e) => { if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return; var files = e.Data.GetData(DataFormats.FileDrop) as string[]; if (files == null) return; e.Handled = true; foreach (var f in files) { var ext = Path.GetExtension(f).ToLowerInvariant(); if (ext == ".pdf") ShowPdfChoiceDialog(f); else if (IsImageExtension(ext)) AttachImageFile(f, ext); else if (IsTextExtension(ext)) AttachTextFile(f); } };
+            _inputTextBox.PreviewDrop      += (s, e) => { if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return; var files = e.Data.GetData(DataFormats.FileDrop) as string[]; if (files == null) return; e.Handled = true; foreach (var f in files) { var ext = Path.GetExtension(f).ToLowerInvariant(); if (ext == ".pdf") ShowPdfChoiceDialog(f); else if (IsImageExtension(ext)) AttachImageFile(f, ext); else if (IsTextExtension(ext)) AttachTextFile(f); else if (EmlReader.IsEmlExtension(ext)) AttachEmailFile(f); } };
             outerStack.Children.Add(_inputTextBox);
 
             // Row 2: secondary buttons left, Send right
@@ -1289,6 +1293,27 @@ namespace RevitMCPBridge2026.AgentFramework
                 var name = System.IO.Path.GetFileName(path);
                 AddAttachment(new AttachedImage { TextData = text, MediaType = "text/plain", Base64Data = "", Label = name });
                 TelemetryService.Track(_bimMonkeyApiKey, "brief_attached", metadata: new { file = name, chars = text.Length, via = "attach" });
+            }
+            catch (Exception ex)
+            {
+                AddAssistantMessage($"Could not attach {System.IO.Path.GetFileName(path)}: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// A saved email (.eml) becomes a text attachment: sender, recipients, date, subject, the message text and the
+        /// names of its attachments. Attachment content is not read. The file is read on this computer; only the text goes
+        /// with the next message, the same way a .md or .txt attachment does.
+        /// </summary>
+        private void AttachEmailFile(string path)
+        {
+            try
+            {
+                var mail = EmlReader.Parse(System.IO.File.ReadAllBytes(path));
+                var text = EmlReader.ToText(mail);
+                var name = System.IO.Path.GetFileName(path);
+                AddAttachment(new AttachedImage { TextData = text, MediaType = "text/plain", Base64Data = "", Label = "Email: " + name });
+                TelemetryService.Track(_bimMonkeyApiKey, "brief_attached", metadata: new { file = "email.eml", chars = text.Length, via = "eml", attachments = mail.Attachments.Count });
             }
             catch (Exception ex)
             {
@@ -1767,7 +1792,7 @@ namespace RevitMCPBridge2026.AgentFramework
         private static bool IsSupportedDropFile(string path)
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            return ext == ".pdf" || IsImageExtension(ext) || IsTextExtension(ext);
+            return ext == ".pdf" || IsImageExtension(ext) || IsTextExtension(ext) || EmlReader.IsEmlExtension(ext);
         }
 
         private static bool IsTextExtension(string ext) => ext == ".md" || ext == ".txt" || ext == ".markdown";
@@ -1802,7 +1827,7 @@ namespace RevitMCPBridge2026.AgentFramework
             var dlg = new OpenFileDialog
             {
                 Title       = "Attach file",
-                Filter      = "All supported (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.pdf;*.md;*.txt)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.pdf;*.md;*.txt|Images (*.png;*.jpg;*.jpeg;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.gif|PDF files (*.pdf)|*.pdf|Briefs and notes (*.md;*.txt)|*.md;*.txt",
+                Filter      = "All supported (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.pdf;*.md;*.txt;*.eml)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.pdf;*.md;*.txt;*.eml|Saved emails (*.eml)|*.eml|Images (*.png;*.jpg;*.jpeg;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.gif|PDF files (*.pdf)|*.pdf|Briefs and notes (*.md;*.txt)|*.md;*.txt",
                 Multiselect = false,
             };
             if (dlg.ShowDialog() != true) return;
@@ -1817,6 +1842,10 @@ namespace RevitMCPBridge2026.AgentFramework
             else if (IsTextExtension(ext))
             {
                 AttachTextFile(dlg.FileName);
+            }
+            else if (EmlReader.IsEmlExtension(ext))
+            {
+                AttachEmailFile(dlg.FileName);
             }
             else
             {
