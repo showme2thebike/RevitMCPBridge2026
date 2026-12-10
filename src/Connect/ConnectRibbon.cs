@@ -47,7 +47,7 @@ namespace RevitMCPBridge2026.Connect
             var publishBtn = share.AddItem(publish) as PushButton;
             SetIcons(publishBtn, icon, "publish");
 
-            var collabs = new PushButtonData("Collaborators", "Collab-\norators", asm, "RevitMCPBridge2026.Connect.CollaboratorsCommand")
+            var collabs = new PushButtonData("Collaborators", "Collaborators", asm, "RevitMCPBridge2026.Connect.CollaboratorsCommand")
             {
                 ToolTip = "Who holds a link to this project's issued sets; revoke one",
                 LongDescription = "Lists the people you invited to this project and lets you revoke a link. The issued sets and the other links stay.",
