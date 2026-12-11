@@ -43,7 +43,10 @@ namespace RevitMCPBridge2026
             var adhocCode = parameters?["code"]?.ToString();
             if (string.IsNullOrWhiteSpace(adhocCode))
                 return ResponseBuilder.Error("code parameter is required").Build();
-            return ExecuteScriptCore(uiApp, adhocCode, parameters["usings"] as JArray, "adhoc", null);
+            // preview: true runs the script, reports, and undoes every change (2026-12-11). Used to prove a reusable
+            // script before it is saved, without touching the work already in the model.
+            bool adhocPreview = parameters?["preview"]?.Type == JTokenType.Boolean && parameters["preview"].Value<bool>();
+            return ExecuteScriptCore(uiApp, adhocCode, parameters["usings"] as JArray, "adhoc", null, null, adhocPreview);
         }
 
         /// <summary>
@@ -152,7 +155,8 @@ namespace RevitMCPBridge2026
                 }
                 try { uiApp.Application.FailuresProcessing -= onFailures; } catch { }
             }
-            if (preview) result = RevitMCPBridge2026.AgentFramework.ScriptParameters.MarkPreview(result, rolledBack);
+            if (preview) result = RevitMCPBridge2026.AgentFramework.ScriptParameters.MarkPreview(result, rolledBack,
+                source == "adhoc" ? RevitMCPBridge2026.AgentFramework.ScriptParameters.AdhocPreviewHint : null);
             sw.Stop();
             result = revitFailures.Apply(result);
             bool ok;

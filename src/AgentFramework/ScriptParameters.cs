@@ -189,7 +189,9 @@ namespace RevitMCPBridge2026.AgentFramework
             "one declaration per line, as string, int, double or bool, an array of those, or rows written as var name = new[] { new { field = value, ... }, }; " +
             "(3) no literal element ids: find elements by name, type or category; " +
             "(4) running it twice does not duplicate what it made; (5) it returns a short report of what it did.\n" +
-            "- Run that script once with executeRevitScript using this project's values to prove it, then call saveScript with the same code, a short name and one sentence on what it does. " +
+            "- Prove that script before saving it: call executeRevitScript with the code and \"preview\": true, using this project's values. A preview runs the script, reports what it would do, and undoes every change, " +
+            "so the work already in the model is not touched or duplicated. Never run it without preview at this step. If the preview fails, fix the script and preview again (three tries at most, then tell the user it could not be kept). " +
+            "When the preview succeeds, call saveScript with the same code, a short name and one sentence on what it does. " +
             "It will be available to you by name in later sessions.\n";
 
         // ── preview ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -224,8 +226,11 @@ namespace RevitMCPBridge2026.AgentFramework
             return m.Success ? m.Groups[1].Value.ToLowerInvariant() : null;
         }
 
+        /// <summary>What a preview of a script written on the spot is followed by: nothing needs to run again.</summary>
+        public const string AdhocPreviewHint = "The script ran cleanly. Do not run it again without preview unless the user asks for these changes to be made.";
+
         /// <summary>Labels a preview result so it cannot be read as a finished run.</summary>
-        public static string MarkPreview(string resultJson, bool rolledBack)
+        public static string MarkPreview(string resultJson, bool rolledBack, string applyHint = null)
         {
             JObject o;
             try { o = JObject.Parse(resultJson ?? ""); } catch { o = new JObject { ["success"] = false, ["error"] = "The preview returned something unreadable." }; }
@@ -241,7 +246,8 @@ namespace RevitMCPBridge2026.AgentFramework
                 ? "PREVIEW ONLY. The script failed in preview. Nothing was changed in the model. Do not apply it; fix the inputs or write your own script."
                 : fit == "no"
                     ? "PREVIEW ONLY. The script reports this model does not suit it (FIT: no). Nothing was changed. Do not apply it; write your own script for this task."
-                    : "PREVIEW ONLY. Nothing was changed in the model; every change above was undone. If this is what the task needs, call runSavedScript again with the same scriptId and inputs to apply it.";
+                    : "PREVIEW ONLY. Nothing was changed in the model; every change above was undone. " +
+                      (applyHint ?? "If this is what the task needs, call runSavedScript again with the same scriptId and inputs to apply it.");
             return o.ToString(Newtonsoft.Json.Formatting.None);
         }
 

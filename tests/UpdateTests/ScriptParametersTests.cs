@@ -244,6 +244,10 @@ return viewName;";
             Assert.Contains("offer ONCE", k);
             Assert.Contains("\"// Parameters\"", k);
             Assert.Contains("no literal element ids", k);
+            Assert.Contains("\"preview\": true", k);                                     // the proof run never touches the model
+            Assert.Contains("Never run it without preview at this step", k);
+            var adhoc = JObject.Parse(ScriptParameters.MarkPreview(@"{ ""success"": true, ""result"": ""8 notes"" }", true, ScriptParameters.AdhocPreviewHint));
+            Assert.StartsWith("PREVIEW ONLY. Nothing was changed", (string)adhoc["note"]); Assert.DoesNotContain("runSavedScript", (string)adhoc["note"]);
             Assert.All(k, c => Assert.True(c == '\n' || (c >= ' ' && c <= '~')));          // plain ASCII: it rides the cached prompt
             // What it tells the chat to write is exactly the shape Parse understands.
             const string written = "// Adds tree callouts. Use on a site plan.\n\n// Parameters\nstring viewName = \"Site\";\nvar trees = new[] { new { tag = \"T-1\", x = 0.0 }, };\n\nreturn viewName;";
