@@ -73,6 +73,14 @@ namespace RevitMCPBridge.Commands
                 return Result.Failed;
             }
 
+            // 2026-12-11: a script that takes inputs would run here with its placeholder values. Point to the chat instead.
+            if (RevitMCPBridge2026.AgentFramework.ScriptParameters.Parse(script["code"]?.ToString() ?? "").Count > 0)
+            {
+                TaskDialog.Show("Scripts", $"\"{picker.SelectedScriptName}\" needs inputs (for example which view or sheet to work on).\n\n" +
+                    "Ask Banana Chat to run it and tell it what to use.");
+                return Result.Cancelled;
+            }
+
             // Governed engine entry, source "firm" — ribbon-run library scripts
             // are firm scripts, not adhoc (architecture §4).
             var resultJson = RevitMCPBridge2026.ScriptMethods.ExecuteScriptCore(uiApp,

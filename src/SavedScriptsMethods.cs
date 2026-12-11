@@ -19,7 +19,8 @@ namespace RevitMCPBridge2026
         [MCPMethod("runSavedScript", Category = "Script",
             Description = "Fetch a saved C# script from the BIM Monkey library by ID and execute it in the current Revit document. " +
                           "Zero tokens consumed — the script was generated previously by Banana Chat. " +
-                          "Params: scriptId (string, required). " +
+                          "Params: scriptId (string, required); inputs (object, optional) — input values for a script that takes inputs. " +
+                          "Called with scriptId alone on a script that takes inputs, it returns the list of inputs and runs nothing; pass inputs {} to run with the stored defaults. " +
                           "Returns the same response as executeRevitScript.")]
         public static string RunSavedScript(UIApplication uiApp, JObject parameters)
         {
@@ -50,16 +51,24 @@ namespace RevitMCPBridge2026
                     return ResponseBuilder.Error($"Failed to fetch script: {ex.Message}").Build();
                 }
 
+                // Inputs (2026-12-11): a script with a "// Parameters" block is described, not run, until inputs are given.
+                var storedCode = script["code"]?.ToString() ?? "";
+                var prepared = PrepareRun(apiKey, scriptId, script, storedCode, parameters["inputs"], out var early);
+                if (early != null) return early;
+                bool preview = WantsPreview(scriptId, script, parameters, out var runKey);
+
                 // Execute via the governed engine entry (architecture §4) —
                 // source "firm" so the firm_scripts policy applies, not adhoc.
                 var result = ScriptMethods.ExecuteScriptCore(
                     uiApp,
-                    script["code"]?.ToString() ?? "",
+                    prepared,
                     script["usings"] as JArray ?? new JArray(),
                     script["is_platform"]?.Value<bool>() == true ? "platform" : "firm",
-                    script["name"]?.ToString());
+                    script["name"]?.ToString(),
+                    storedCode,
+                    preview);
 
-                LogRunIfSuccessful(apiKey, scriptId, result);
+                AfterRun(apiKey, scriptId, script, runKey, preview, result);
 
                 return result;
             }
@@ -102,16 +111,24 @@ namespace RevitMCPBridge2026
                     return ResponseBuilder.Error($"Failed to fetch script: {ex.Message}").Build();
                 }
 
+                // Inputs (2026-12-11): a script with a "// Parameters" block is described, not run, until inputs are given.
+                var storedCode = script["code"]?.ToString() ?? "";
+                var prepared = PrepareRun(apiKey, scriptId, script, storedCode, parameters["inputs"], out var early);
+                if (early != null) return early;
+
                 var execParams = new JObject
                 {
-                    ["code"]        = script["code"]?.ToString() ?? "",
+                    ["code"]        = prepared,
+                    ["storedCode"]  = storedCode,
                     ["usings"]      = script["usings"] ?? new JArray(),
                     ["name"]        = script["name"]?.ToString(),
                     ["is_platform"] = script["is_platform"]?.Value<bool>() == true
                 };
+                bool preview = WantsPreview(scriptId, script, parameters, out var runKey);
+                execParams["preview"] = preview;
                 var result = await executeInRevit(execParams).ConfigureAwait(false);
 
-                LogRunIfSuccessful(apiKey, scriptId, result);
+                AfterRun(apiKey, scriptId, script, runKey, preview, result);
 
                 return result;
             }
@@ -119,6 +136,100 @@ namespace RevitMCPBridge2026
             {
                 return ResponseBuilder.FromException(ex).Build();
             }
+        }
+
+        /// <summary>
+        /// The code to run for this call, or null with <paramref name="early"/> set to the reply to send instead (the
+        /// list of inputs, or what was wrong with the ones given). A script with no "// Parameters" block comes back
+        /// unchanged, so every script saved before 2026-12-11 runs as it always did.
+        /// </summary>
+        internal static string PrepareRun(string apiKey, string scriptId, JObject script, string storedCode, JToken inputs, out string early)
+        {
+            early = null;
+            var specs = RevitMCPBridge2026.AgentFramework.ScriptParameters.Parse(storedCode);
+            bool given = inputs != null && inputs.Type != JTokenType.Null;
+            if (specs.Count == 0 && !given) return storedCode;
+            bool platform = script["is_platform"]?.Value<bool>() == true;
+            if (given && !(inputs is JObject))
+            {
+                early = InputReply(script, storedCode, "inputs must be an object of input names and values.");
+                Track(apiKey, "input_error", scriptId, platform, specs.Count);
+                return null;
+            }
+            if (!given)
+            {
+                early = InputReply(script, storedCode, null);
+                Track(apiKey, "describe", scriptId, platform, specs.Count);
+                return null;
+            }
+            var code = RevitMCPBridge2026.AgentFramework.ScriptParameters.Apply(storedCode, (JObject)inputs, out var error);
+            if (code == null)
+            {
+                early = InputReply(script, storedCode, error);
+                Track(apiKey, "input_error", scriptId, platform, specs.Count);
+                return null;
+            }
+            return code;
+        }
+
+        // Previews that came back clean this session, by script + inputs. An apply is only ever the repeat of one of these.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _previewed =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, byte>();
+
+        /// <summary>
+        /// Should this call be a preview (run, report, undo)? Yes when the caller asks, and always for a script the
+        /// server marks preview_first (candidate scripts) until a preview of the same script with the same inputs has
+        /// come back clean in this session. The caller cannot skip that first preview.
+        /// </summary>
+        internal static bool WantsPreview(string scriptId, JObject script, JObject parameters, out string runKey)
+        {
+            runKey = RevitMCPBridge2026.AgentFramework.ScriptParameters.RunKey(scriptId, parameters?["inputs"]);
+            if (parameters?["preview"]?.Type == JTokenType.Boolean && parameters["preview"].Value<bool>()) return true;
+            return script?["preview_first"]?.Type == JTokenType.Boolean && script["preview_first"].Value<bool>() && !_previewed.ContainsKey(runKey);
+        }
+
+        internal static void AfterRun(string apiKey, string scriptId, JObject script, string runKey, bool preview, string result)
+        {
+            bool ok = false;
+            try { ok = JObject.Parse(result)?["success"]?.Value<bool>() == true; } catch { }
+            string fit = RevitMCPBridge2026.AgentFramework.ScriptParameters.FitOf(result);
+            if (preview) { if (ok && fit != "no") _previewed[runKey] = 1; }
+            else { _previewed.TryRemove(runKey, out _); LogRunIfSuccessful(apiKey, scriptId, result); }
+            try
+            {
+                RevitMCPBridge2026.AgentFramework.TelemetryService.Track(apiKey, "saved_script_call", metadata: new
+                {
+                    stage = preview ? "preview" : "run", script = scriptId, ok, fit,
+                    platform = script?["is_platform"]?.Value<bool>() == true, candidate = script?["stage"]?.ToString() == "candidate",
+                });
+            }
+            catch { /* telemetry never affects a run */ }
+        }
+
+        private static string InputReply(JObject script, string storedCode, string problem)
+        {
+            var o = new JObject
+            {
+                ["success"] = problem == null,
+                ["ran"] = false,
+                ["name"] = script["name"]?.ToString(),
+                ["about"] = RevitMCPBridge2026.AgentFramework.ScriptParameters.About(storedCode),
+                ["parameters"] = RevitMCPBridge2026.AgentFramework.ScriptParameters.Describe(storedCode),
+            };
+            if (script["preview_first"]?.Type == JTokenType.Boolean && script["preview_first"].Value<bool>())
+                o["previewFirst"] = "The first run with a given set of inputs is a preview: it reports what would change and changes nothing. Repeat the same call to apply.";
+            if (problem == null)
+                o["message"] = "Nothing ran. This script takes inputs. Call runSavedScript again with scriptId and inputs {name: value, ...}. " +
+                               "Inputs you leave out keep the default shown. Pass inputs {} to run with every default.";
+            else
+                o["error"] = problem + " Nothing ran. Correct the inputs and call runSavedScript again.";
+            return o.ToString(Newtonsoft.Json.Formatting.None);
+        }
+
+        private static void Track(string apiKey, string stage, string script, bool platform, int inputs)
+        {
+            try { RevitMCPBridge2026.AgentFramework.TelemetryService.Track(apiKey, "saved_script_call", metadata: new { stage, script, platform, inputs }); }
+            catch { /* telemetry never affects a run */ }
         }
 
         // The backend run endpoint counts successful executions only — a script that

@@ -129,6 +129,7 @@ namespace RevitMCPBridge2026.AgentFramework
         private System.Threading.Timer _revitJobTimer;   // cloud → Revit job queue poller (10/2026)
         private int _revitJobBusy;                       // 1 while a job runs
         private string _firmMemory;
+        private string _scriptIndex;           // one line per library script, loaded once per session; empty = nothing added to the prompt
         private string _projectNotes;
         private PlaywrightMCPClient _playwright;
         private bool _playwrightAuthed = false; // true once localStorage is seeded for this session
@@ -4585,6 +4586,16 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                         }
                     }
 
+                    // 3b. Script library index (2026-12-11), so a tested script is used before a new one is written. Loaded
+                    // once per session on purpose: changing it mid-session would rewrite the whole cached prompt.
+                    try
+                    {
+                        var scriptsResp = await RevitMCPBridge.AgentFramework.ApiRetry.GetAsync(client, "https://bimmonkey-production.up.railway.app/api/scripts");
+                        if (scriptsResp.IsSuccessStatusCode)
+                            _scriptIndex = ScriptParameters.BuildIndex(JObject.Parse(await scriptsResp.Content.ReadAsStringAsync()));
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[AgentChatPanel] Script index not loaded: {ex.Message}"); }
+
                     // 4. Firm memory — persistent facts and preferences stored across sessions
                     var memResp = await RevitMCPBridge.AgentFramework.ApiRetry.GetAsync(client, "https://bimmonkey-production.up.railway.app/api/firms/memory");
                     if (memResp.IsSuccessStatusCode)
@@ -8866,6 +8877,8 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                     startupBlock = sb.ToString();
                 }
 
+                var scriptLibraryBlock = ScriptParameters.PromptBlock(_scriptIndex);
+
                 // First-line support (docs/support-agent.md §3.3): one line, so setup/key/billing questions go to the tool, not a guess.
                 var supportBlock = "\n\nFor questions about setup, API keys, billing, plugin updates, errors or your account, call support_help; call support_escalate to reach a person.";
 
@@ -8875,7 +8888,7 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                 // server announced serverPrompt, only the dynamic context goes out and the server
                 // prepends the rules + core knowledge, so the rules never have to leave the server
                 // for that session (plugin exposure audit, finding 01).
-                var dynamicHead = $@"You are an expert Revit automation assistant with full access to the Revit API. You are integrated directly into Autodesk Revit and can read and modify the model.{userNameBlock}{startupBlock}{firmBlock}{correctionsBlock}{cadVisualBlock}{libraryBlock}{memoryBlock}{projectNotesBlock}{supportBlock}
+                var dynamicHead = $@"You are an expert Revit automation assistant with full access to the Revit API. You are integrated directly into Autodesk Revit and can read and modify the model.{userNameBlock}{startupBlock}{firmBlock}{correctionsBlock}{cadVisualBlock}{libraryBlock}{memoryBlock}{projectNotesBlock}{scriptLibraryBlock}{supportBlock}
 
 CURRENT PROJECT: {projectName}";
 

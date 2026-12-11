@@ -51,12 +51,14 @@ namespace RevitMCPBridge2026
         /// (docs/script-governance-architecture.md §4). EVERY path to the Roslyn
         /// engine funnels through here — do not add another compile/execute path.
         /// </summary>
-        internal static string ExecuteScriptCore(UIApplication uiApp, string code, JArray usingsArr, string source, string scriptName)
+        internal static string ExecuteScriptCore(UIApplication uiApp, string code, JArray usingsArr, string source, string scriptName, string storedCode = null, bool preview = false)
         {
             var policyField = source == "adhoc" ? "adhoc_execution" : "firm_scripts";
             var policy = RevitMCPBridge.AgentFramework.SessionTokenManager.ScriptPolicy;
             var value = RevitMCPBridge.AgentFramework.SessionTokenManager.ScriptPolicyValue(policyField);
-            var hash = ComputeScriptHash(code);
+            // A library script run with inputs (ScriptParameters) differs from its stored text only in literal values.
+            // Acceptance, telemetry and repeat counts follow the stored text, so the hash is taken from that.
+            var hash = ComputeScriptHash(storedCode ?? code);
 
             string denial = null;
             if (policy == null)
@@ -119,8 +121,38 @@ namespace RevitMCPBridge2026
             };
             string result; System.Collections.Generic.List<string> usedAssemblies;
             try { uiApp.Application.FailuresProcessing += onFailures; } catch { }
+            // Preview (2026-12-11, candidate scripts): the script runs for real inside a transaction group that is always
+            // rolled back, so its report says what it WOULD do and the model is left exactly as it was. If the group
+            // cannot be opened the script is not run at all; a preview must never be able to change the model.
+            Autodesk.Revit.DB.TransactionGroup previewGroup = null;
+            if (preview)
+            {
+                try
+                {
+                    var pdoc = uiApp.ActiveUIDocument?.Document;
+                    if (pdoc == null || pdoc.IsModifiable || pdoc.IsReadOnly) throw new InvalidOperationException("no document that can be previewed right now");
+                    previewGroup = new Autodesk.Revit.DB.TransactionGroup(pdoc, "BIM Monkey preview");
+                    if (previewGroup.Start() != Autodesk.Revit.DB.TransactionStatus.Started) throw new InvalidOperationException("the preview could not be started");
+                }
+                catch (Exception ex)
+                {
+                    try { previewGroup?.Dispose(); } catch { }
+                    try { uiApp.Application.FailuresProcessing -= onFailures; } catch { }
+                    return ResponseBuilder.Error("Preview is not available right now (" + ex.Message + "). Nothing ran and nothing changed.", "PREVIEW_UNAVAILABLE").Build();
+                }
+            }
+            bool rolledBack = !preview;
             try { result = ExecuteOnEngine(uiApp, code, usingsArr, out usedAssemblies); }
-            finally { try { uiApp.Application.FailuresProcessing -= onFailures; } catch { } }
+            finally
+            {
+                if (previewGroup != null)
+                {
+                    try { if (previewGroup.HasStarted() && !previewGroup.HasEnded()) rolledBack = previewGroup.RollBack() == Autodesk.Revit.DB.TransactionStatus.RolledBack; } catch { }
+                    try { previewGroup.Dispose(); } catch { }
+                }
+                try { uiApp.Application.FailuresProcessing -= onFailures; } catch { }
+            }
+            if (preview) result = RevitMCPBridge2026.AgentFramework.ScriptParameters.MarkPreview(result, rolledBack);
             sw.Stop();
             result = revitFailures.Apply(result);
             bool ok;
@@ -133,7 +165,7 @@ namespace RevitMCPBridge2026
             // 2026-12-09: for a firm the server has switched code capture on for (one firm, by agreement), send the code
             // of a script that worked, so recurring tasks can be found. No flag in the session policy = nothing is sent.
             RevitMCPBridge2026.AgentFramework.ScriptCapture.Offer(policy, RevitMCPBridge.AgentFramework.SessionTokenManager.ApiKey,
-                ok, denied: false, source, scriptName, code, usingsArr?.Values<string>(), sw.ElapsedMilliseconds);
+                ok && !preview, denied: false, source, scriptName, code, usingsArr?.Values<string>(), sw.ElapsedMilliseconds);
             // Phase 3 corpus soak (§5.1/§11 test 3.3): shadow-compile against the
             // strict allowlist off-thread and report whether this script would
             // survive the strict profile. Fire-and-forget — zero latency impact.

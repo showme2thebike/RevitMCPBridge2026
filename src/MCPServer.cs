@@ -3767,7 +3767,9 @@ namespace RevitMCPBridge
                                     execParams["code"]?.ToString() ?? "",
                                     execParams["usings"] as Newtonsoft.Json.Linq.JArray,
                                     execParams["is_platform"]?.Value<bool>() == true ? "platform" : "firm",
-                                    execParams["name"]?.ToString()),
+                                    execParams["name"]?.ToString(),
+                                    execParams["storedCode"]?.ToString(),
+                                    execParams["preview"]?.Value<bool>() == true),
                                 600_000)); // scripts can run long ops — match executeRevitScript's timeout
 #endif
 
