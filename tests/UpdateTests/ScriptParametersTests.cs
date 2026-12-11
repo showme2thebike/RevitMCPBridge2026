@@ -235,6 +235,21 @@ return viewName;";
             Assert.Contains("preview first", block); Assert.Contains("FIT: no", block);
         }
 
+        [Fact]
+        public void The_keep_offer_comes_once_per_task_and_asks_for_a_script_this_class_can_run_with_inputs()
+        {
+            var k = ScriptParameters.KeepBlock;
+            Assert.Contains("replaces the SCRIPT SAVE OFFER rule", k);
+            Assert.Contains("Never ask to save after an individual script", k);
+            Assert.Contains("offer ONCE", k);
+            Assert.Contains("\"// Parameters\"", k);
+            Assert.Contains("no literal element ids", k);
+            Assert.All(k, c => Assert.True(c == '\n' || (c >= ' ' && c <= '~')));          // plain ASCII: it rides the cached prompt
+            // What it tells the chat to write is exactly the shape Parse understands.
+            const string written = "// Adds tree callouts. Use on a site plan.\n\n// Parameters\nstring viewName = \"Site\";\nvar trees = new[] { new { tag = \"T-1\", x = 0.0 }, };\n\nreturn viewName;";
+            Assert.Equal(new[] { "viewName", "trees" }, ScriptParameters.Parse(written).Select(s => s.Name).ToArray());
+        }
+
         // Real library scripts: BM_SCRIPT_DIR holds *.cs bodies and *.json inputs of the same name; the filled-in scripts
         // are written to BM_SCRIPT_OUT so they can be compiled against the Revit API outside this test.
         [Fact]

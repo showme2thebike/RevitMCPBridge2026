@@ -5946,6 +5946,8 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                         var respText = await resp.Content.ReadAsStringAsync();
                         if (!resp.IsSuccessStatusCode)
                             return JsonConvert.SerializeObject(new { success = false, error = $"API error {(int)resp.StatusCode}: {respText}" });
+                        // Counts only: was a script kept, and does it take inputs (the reusable kind)?
+                        try { TelemetryService.Track(_bimMonkeyApiKey, "script_reuse_offer", metadata: new { outcome = "saved", with_inputs = ScriptParameters.Parse(code).Count > 0, chars = code.Length }); } catch { }
                         return JsonConvert.SerializeObject(new { success = true, message = $"Script '{name}' saved to your automation library. Run it anytime from BIM Monkey → Automation → Scripts — zero tokens." });
                     }
                 }
@@ -8888,7 +8890,7 @@ At the start of any spatial or redline task, scan the ===CORRECTIONS=== block in
                 // server announced serverPrompt, only the dynamic context goes out and the server
                 // prepends the rules + core knowledge, so the rules never have to leave the server
                 // for that session (plugin exposure audit, finding 01).
-                var dynamicHead = $@"You are an expert Revit automation assistant with full access to the Revit API. You are integrated directly into Autodesk Revit and can read and modify the model.{userNameBlock}{startupBlock}{firmBlock}{correctionsBlock}{cadVisualBlock}{libraryBlock}{memoryBlock}{projectNotesBlock}{scriptLibraryBlock}{supportBlock}
+                var dynamicHead = $@"You are an expert Revit automation assistant with full access to the Revit API. You are integrated directly into Autodesk Revit and can read and modify the model.{userNameBlock}{startupBlock}{firmBlock}{correctionsBlock}{cadVisualBlock}{libraryBlock}{memoryBlock}{projectNotesBlock}{scriptLibraryBlock}{ScriptParameters.KeepBlock}{supportBlock}
 
 CURRENT PROJECT: {projectName}";
 

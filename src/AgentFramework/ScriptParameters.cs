@@ -170,6 +170,28 @@ namespace RevitMCPBridge2026.AgentFramework
                    "If nothing listed fits the task, or a library script returns an error you cannot fix by changing its inputs, write your own script with executeRevitScript as usual.\n";
         }
 
+        /// <summary>
+        /// One offer at the end of a task instead of a question after every script (2026-12-11). In five months the
+        /// per-script question produced almost nothing reusable: it came dozens of times a session, most scripts only
+        /// read the model, and a script saved as written is tied to one project's ids and names. This block rides the
+        /// plugin's own part of the prompt so it only reaches builds that can run a script with inputs; the older rule
+        /// in the shared master text is superseded by name until that text is retired.
+        /// </summary>
+        public const string KeepBlock =
+            "\n\nSCRIPT KEEPING (this replaces the SCRIPT SAVE OFFER rule further down; that rule no longer applies):\n" +
+            "- Never ask to save after an individual script.\n" +
+            "- When a task the user asked for is finished and it took three or more scripts, offer ONCE, as the last sentence of your reply: " +
+            "\"That took N scripts. Want me to keep a reusable version for next time?\" Do not offer for a one-off fix that only makes sense in this model, " +
+            "never more than once for the same task, and if the user does not take it up, drop it.\n" +
+            "- If the user says yes, write ONE clean script that does the whole task; do not save the last script as it was. In it: " +
+            "(1) the first comment lines say what it does and when to use it; " +
+            "(2) every value that belongs to this project (view and sheet names, type names, coordinates, text, lists of items) is declared at the top under a comment line that reads exactly \"// Parameters\", " +
+            "one declaration per line, as string, int, double or bool, an array of those, or rows written as var name = new[] { new { field = value, ... }, }; " +
+            "(3) no literal element ids: find elements by name, type or category; " +
+            "(4) running it twice does not duplicate what it made; (5) it returns a short report of what it did.\n" +
+            "- Run that script once with executeRevitScript using this project's values to prove it, then call saveScript with the same code, a short name and one sentence on what it does. " +
+            "It will be available to you by name in later sessions.\n";
+
         // ── preview ─────────────────────────────────────────────────────────────────────────────────────────────────
 
         /// <summary>Identifies "this script with these inputs", so an apply can be tied to the preview that came before it.</summary>
